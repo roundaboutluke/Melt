@@ -63,6 +63,10 @@ final class MenuBarItemManager: ObservableObject {
     private var temporarilyShown = Set<HideUnit>()
     private var rehideTask: Task<Void, Never>?
 
+    /// The item that the user is dragging in the menu bar, and whether it was
+    /// to the left of the app's icon before.
+    private var draggedItem: (item: MenuBarItem, wasLeftOfIcon: Bool)?
+
     /// A Boolean value that indicates whether the arrow was opened by the app.
     private var hasOpenedArrow = false
 
@@ -653,6 +657,55 @@ extension MenuBarItemManager {
                 }
             }
         }
+    }
+}
+
+// MARK: - Dragging Items in the Menu Bar
+
+extension MenuBarItemManager {
+    /// Remembers the item that the user has started to drag.
+    func handleDragStart(at point: CGPoint) {
+        draggedItem = itemCache.managedItems
+            .first { $0.isOnScreen && $0.unit?.isPinned == false && $0.bounds.contains(point) }
+            .flatMap { item in
+                isLeftOfIcon(item).map { (item, $0) }
+            }
+    }
+
+    /// Hides or shows the item that was dragged, if it was moved to the other
+    /// side of the app's icon.
+    func handleDragStop() {
+        guard let (item, wasLeftOfIcon) = draggedItem else {
+            return
+        }
+        draggedItem = nil
+        Task {
+            // macOS animates the item to its new position.
+            try? await Task.sleep(for: .milliseconds(400))
+            await cacheItems()
+            guard
+                let item = current(item), item.isOnScreen, let unit = item.unit,
+                let isLeftOfIcon = isLeftOfIcon(item), isLeftOfIcon != wasLeftOfIcon,
+                (effectiveLayout.section(ofItem: unit) != nil) != isLeftOfIcon
+            else {
+                return
+            }
+            logger.debug("\(item.description, privacy: .public) was dragged across the icon")
+            do {
+                try await assign(item, to: isLeftOfIcon ? .hidden : .visible)
+            } catch {
+                logger.error("Error assigning item: \(error.localizedDescription, privacy: .public)")
+            }
+        }
+    }
+
+    /// Returns whether an item is to the left of the app's icon, or `nil` if
+    /// the icon isn't visible.
+    private func isLeftOfIcon(_ item: MenuBarItem) -> Bool? {
+        let icon = itemCache.managedItems.first { item in
+            item.isOnScreen && item.tag.namespace == .ice && item.tag.title == ControlItem.Identifier.visible.rawValue
+        }
+        return icon.map { item.bounds.midX < $0.bounds.midX }
     }
 }
 

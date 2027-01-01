@@ -13,7 +13,8 @@ It is maintained by [@roundaboutluke](https://github.com/roundaboutluke), and is
 ## Features
 
 - Hidden and always-hidden sections, for each item separately. Items appear and disappear in place, and nothing gets dragged around.
-- Change the order of items by drag and drop in Melt's settings
+- Arrange items by drag and drop in Melt's settings
+- Or in the menu bar itself: hold ⌘ Command and drag an item across Melt's icon, to the left to hide it, or to the right to show it
 - Show hidden items by clicking the icon, or by clicking, hovering, or scrolling in the menu bar
 - Melt Bar: show hidden items below the menu bar, for example because of the notch
 - Search for items and click them with the keyboard
@@ -44,14 +45,18 @@ Quit Ice, Bartender, and similar apps, as only one of them can control the menu 
 
 macOS protects the two files, which hold its own settings for the menu bar. Choosing them gives Melt access to these files only.
 
+> [!NOTE]
+> In macOS 27.3, Apple [split up](https://developer.apple.com/news/?id=oqng0zjk) the Accessibility permission. New users have to add Melt under `System Settings` › `Privacy & Security` › `System & App Protection Override` instead. Permissions that were granted before still apply. Melt hasn't been tested with macOS 27.3 yet.
+
 ## Limitations
 
 - **The clock and Control Center can't be turned off**, so hiding them takes a private part of macOS that has side effects. For as long as they're hidden, macOS also hides some indicators of its own. According to other projects that use the same mechanism, this includes Focus, AirDrop, Now Playing, Live Activities, and the **camera indicator**. Apps outside the Applications folder may lose their items. None of this applies if you leave both visible.
+- Hidden items come back where they were, so they aren't always next to each other.
 - macOS can only turn off all items of an app at once. To hide just some of them, Melt puts them at the left end of the menu bar, so they don't stay where they were.
 - Hidden items are turned off in `System Settings` › `Menu Bar` as well. Melt turns them back on when it quits. If it crashes, they stay off until you open Melt again, or turn them on yourself.
 - macOS doesn't document how it stores these settings, so an update can break hiding at any time.
 
-Melt has mostly been tested on a MacBook with a notch, without other displays.
+Melt has mostly been tested on a MacBook with a notch and macOS 27.0, without other displays.
 
 ## Automation
 

@@ -75,6 +75,10 @@ struct MenuBarLayoutSettingsPane: View {
             VStack(spacing: 3) {
                 Text("Drag to arrange your menu bar items into different sections.")
                     .font(.title3.bold())
+                Text("Or hold ⌘ Command and drag an item across Melt's icon in the menu bar: to the left to hide it, to the right to show it.")
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
             }
             .padding(15)
         }

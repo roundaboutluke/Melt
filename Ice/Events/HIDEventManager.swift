@@ -306,6 +306,7 @@ extension HIDEventManager {
     private func handleMenuBarItemDragStop() {
         if isDraggingMenuBarItem {
             isDraggingMenuBarItem = false
+            appState?.itemManager.handleDragStop()
         }
     }
 
@@ -321,6 +322,11 @@ extension HIDEventManager {
         }
 
         isDraggingMenuBarItem = true
+        if let mouseLocation = MouseHelpers.locationCoreGraphics {
+            // By now, the mouse has already moved a bit.
+            let start = CGPoint(x: mouseLocation.x - event.deltaX, y: mouseLocation.y - event.deltaY)
+            appState.itemManager.handleDragStart(at: start)
+        }
     }
 
     // MARK: Handle Show On Hover
