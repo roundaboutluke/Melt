@@ -1,35 +1,45 @@
 # Frequent Issues <!-- omit in toc -->
 
-- [Items are moved to the always-hidden section](#items-are-moved-to-the-always-hidden-section)
-- [Ice removed an item](#ice-removed-an-item)
-- [Ice does not remember the order of items](#ice-does-not-remember-the-order-of-items)
-- [How do I solve the `Ice cannot arrange menu bar items in automatically hidden menu bars` error?](#how-do-i-solve-the-ice-cannot-arrange-menu-bar-items-in-automatically-hidden-menu-bars-error)
+- [Melt's icon disappears](#melts-icon-disappears)
+- [Melt asks for permissions that are already granted](#melt-asks-for-permissions-that-are-already-granted)
+- [Melt shows app icons instead of pictures of the items](#melt-shows-app-icons-instead-of-pictures-of-the-items)
+- [Nothing gets hidden](#nothing-gets-hidden)
+- [An item can't be hidden or moved](#an-item-cant-be-hidden-or-moved)
+- [Changing the spacing didn't affect an app](#changing-the-spacing-didnt-affect-an-app)
 
-## Items are moved to the always-hidden section
+## Melt's icon disappears
 
-By default, macOS adds new items to the far left of the menu bar, which is also the location of Ice's always-hidden section. Most apps are configured
-to remember the positions of their items, but some are not. macOS treats the items of these apps as new items each time they appear. This results in
-these items appearing in the always-hidden section, even if they have been previously been moved.
+If you hide the clock or Control Center, make sure that Melt is in the Applications folder. Otherwise, macOS hides its icon along with them.
 
-Ice does not currently manage individual items, and in fact cannot, as of the current release. Once issues
-[#6](https://github.com/jordanbaird/Ice/issues/6) and [#26](https://github.com/jordanbaird/Ice/issues/26) are implemented, Ice will be able to
-monitor the items in the menu bar, and move the ones it recognizes to their previous locations, even if macOS rearranges them.
+To get to the settings without the icon, open Melt again, or run `open melt://settings` in Terminal.
 
-## Ice removed an item
+## Melt asks for permissions that are already granted
 
-Ice does not have the ability to move or remove items. It likely got placed in the always-hidden section by macOS. Option + click the Ice icon to show
-the always-hidden section, then Command + drag the item into a different section.
+If you build Melt yourself, macOS considers each build to be a different app. `System Settings` still shows Melt as turned on, but that only applies to the older build, and turning it off and on again doesn't help. Quit Melt, then remove the old permissions in Terminal:
 
-## Ice does not remember the order of items
+```sh
+tccutil reset Accessibility io.github.roundaboutluke.Melt
+tccutil reset ScreenCapture io.github.roundaboutluke.Melt
+```
 
-This is not a bug, but a missing feature. It is being tracked in [#26](https://github.com/jordanbaird/Ice/issues/26).
+Open Melt and grant the permissions again. [`Config/Signing.xcconfig`](Config/Signing.xcconfig) explains how to keep them between builds.
 
-## How do I solve the `Ice cannot arrange menu bar items in automatically hidden menu bars` error?
+## Melt shows app icons instead of pictures of the items
 
-1. Open `System Settings` on your Mac
-2. Go to `Control Center`
-3. Select `Never` as shown in the image below
-4. Update your `Menu Bar Items` in `Ice`
-5. Return `Automatically hide and show the menu bar` to your preferred settings
+Pictures need the optional Screen Recording permission, which you can grant in Melt's settings, under `Advanced`. If it's turned on in `System Settings`, but Melt says otherwise, see [above](#melt-asks-for-permissions-that-are-already-granted).
 
-![Disable Menu Bar Hiding](https://github.com/user-attachments/assets/74c1fde6-d310-4fe3-9f2b-703d8ccb636a)
+Melt can only take a picture of an item while it's visible. If a hidden item has no picture, turn off the Melt Bar and show your hidden items for a few seconds. Melt keeps the picture from then on.
+
+## Nothing gets hidden
+
+Look for a warning in Melt's settings, under `Menu Bar Layout`. Make sure that no similar app is running, such as Ice, Thaw, or Bartender.
+
+## An item can't be hidden or moved
+
+macOS doesn't allow the clock and Control Center to be moved. Other items can't be moved if their app prevents it, or if it's busy.
+
+Melt moves an item by dragging it, so it may fail if you use the mouse at the same time. Try again, or hold ⌘ Command and drag the item yourself. Hidden items have to be to the left of the visible ones, and always-hidden items to the left of those.
+
+## Changing the spacing didn't affect an app
+
+Apps only use the new spacing after they have been reopened. Melt asks them to quit, but never forces them to, as you could lose unsaved work. Reopen the apps that Melt lists, or log out and back in.

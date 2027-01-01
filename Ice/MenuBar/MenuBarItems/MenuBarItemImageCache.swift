@@ -7,15 +7,37 @@ import Cocoa
 import Combine
 
 /// Cache for menu bar item images.
+///
+/// Pictures of items require screen recording permissions, and can only be
+/// taken while an item is visible. Pictures of hidden items are kept between
+/// launches. Items without a picture are represented by the icon of their app.
+@MainActor
 final class MenuBarItemImageCache: ObservableObject {
-    /// The cached item images.
-    @Published private(set) var images = [MenuBarItemInfo: CGImage]()
+    /// A picture of a menu bar item.
+    struct CapturedImage: Hashable {
+        /// The base image.
+        let cgImage: CGImage
 
-    /// The screen of the cached item images.
-    private(set) var screen: NSScreen?
+        /// The scale factor of the image at the time of capture.
+        let scale: CGFloat
 
-    /// The height of the menu bar of the cached item images.
-    private(set) var menuBarHeight: CGFloat?
+        /// The base image, converted to an `NSImage` and applying ``scale``.
+        var nsImage: NSImage {
+            NSImage(cgImage: cgImage, size: CGSize(
+                width: CGFloat(cgImage.width) / scale,
+                height: CGFloat(cgImage.height) / scale
+            ))
+        }
+    }
+
+    /// The pictures, keyed by the tags of their items.
+    @Published private(set) var images = [MenuBarItemTag: CapturedImage]()
+
+    /// The items whose pictures were taken since the app was launched.
+    private var capturedTags = Set<MenuBarItemTag>()
+
+    /// The pictures that were last saved.
+    private var savedImages = [MenuBarItemTag: CapturedImage]()
 
     /// The shared app state.
     private weak var appState: AppState?
@@ -23,266 +45,166 @@ final class MenuBarItemImageCache: ObservableObject {
     /// Storage for internal observers.
     private var cancellables = Set<AnyCancellable>()
 
-    /// Creates a cache with the given app state.
-    init(appState: AppState) {
-        self.appState = appState
-    }
-
     /// Sets up the cache.
-    @MainActor
-    func performSetup() {
-        configureCancellables()
-    }
+    func performSetup(with appState: AppState) {
+        self.appState = appState
 
-    /// Configures the internal observers for the cache.
-    @MainActor
-    private func configureCancellables() {
-        var c = Set<AnyCancellable>()
+        if ScreenCapture.cachedCheckPermissions() {
+            images = PictureStore.load()
+            savedImages = images
+        }
 
-        if let appState {
-            Publishers.Merge3(
-                // Update every 3 seconds at minimum.
-                Timer.publish(every: 3, on: .main, in: .default).autoconnect().mapToVoid(),
-
-                // Update when the active space or screen parameters change.
-                Publishers.Merge(
-                    NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.activeSpaceDidChangeNotification),
-                    NotificationCenter.default.publisher(for: NSApplication.didChangeScreenParametersNotification)
-                )
-                .mapToVoid(),
-
-                // Update when the average menu bar color or cached items change.
-                Publishers.Merge(
-                    appState.menuBarManager.$averageColorInfo.removeDuplicates().mapToVoid(),
-                    appState.itemManager.$itemCache.removeDuplicates().mapToVoid()
-                )
-            )
-            .throttle(for: 0.5, scheduler: DispatchQueue.main, latest: false)
+        $images.replace(with: ())
+            .merge(with: appState.itemManager.$itemCache.replace(with: ()))
+            .debounce(for: 2, scheduler: DispatchQueue.main)
             .sink { [weak self] in
-                guard let self else {
-                    return
-                }
-                Task.detached {
-                    if ScreenCapture.cachedCheckPermissions() {
-                        await self.updateCache()
+                self?.savePictures()
+            }
+            .store(in: &cancellables)
+
+        appState.itemManager.$itemCache
+            .removeDuplicates()
+            .replace(with: ())
+            .merge(with: Timer.publish(every: 3, tolerance: 1, on: .main, in: .default).autoconnect().replace(with: ()))
+            .throttle(for: 0.5, scheduler: DispatchQueue.main, latest: true)
+            .sink { [weak self] in
+                Task {
+                    if self?.appState?.itemManager.isRearranging == true {
+                        try? await Task.sleep(for: .milliseconds(700))
                     }
+                    await self?.updateCache()
                 }
             }
-            .store(in: &c)
-        }
-
-        cancellables = c
+            .store(in: &cancellables)
     }
 
-    /// Logs a reason for skipping the cache.
-    private func logSkippingCache(reason: String) {
-        Logger.imageCache.debug("Skipping menu bar item image cache as \(reason)")
+    /// Returns the image that represents an item.
+    func image(for item: MenuBarItem) -> NSImage {
+        images[item.tag]?.nsImage ?? item.fallbackImage
     }
 
-    /// Returns a Boolean value that indicates whether caching menu bar items failed for
-    /// the given section.
-    @MainActor
-    func cacheFailed(for section: MenuBarSection.Name) -> Bool {
-        guard ScreenCapture.cachedCheckPermissions() else {
-            return true
+    private func savePictures() {
+        guard let cache = appState?.itemManager.itemCache else {
+            return
         }
-        let items = appState?.itemManager.itemCache[section] ?? []
-        guard !items.isEmpty else {
-            return false
+        let tags = (cache[.hidden] + cache[.alwaysHidden]).map(\.tag)
+        let pictures = images.filter { tags.contains($0.key) && savedImages[$0.key] != $0.value }
+        guard !pictures.isEmpty else {
+            return
         }
-        let keys = Set(images.keys)
-        for item in items where keys.contains(item.info) {
-            return false
+        savedImages.merge(pictures) { $1 }
+        Task {
+            await PictureStore.save(pictures)
         }
-        return true
     }
 
-    /// Captures the images of the current menu bar items and returns a dictionary containing
-    /// the images, keyed by the current menu bar item infos.
-    func createImages(for section: MenuBarSection.Name, screen: NSScreen) async -> [MenuBarItemInfo: CGImage] {
-        guard let appState else {
-            return [:]
-        }
-
-        let items = await appState.itemManager.itemCache[section]
-
-        var images = [MenuBarItemInfo: CGImage]()
-        let backingScaleFactor = screen.backingScaleFactor
-        let displayBounds = CGDisplayBounds(screen.displayID)
-        let option: CGWindowImageOption = [.boundsIgnoreFraming, .bestResolution]
-        let defaultItemThickness = NSStatusBar.system.thickness * backingScaleFactor
-
-        var itemInfos = [CGWindowID: MenuBarItemInfo]()
-        var itemFrames = [CGWindowID: CGRect]()
-        var windowIDs = [CGWindowID]()
-        var frame = CGRect.null
-
-        for item in items {
-            let windowID = item.windowID
-            guard
-                // Use the most up-to-date window frame.
-                let itemFrame = Bridging.getWindowFrame(for: windowID),
-                itemFrame.minY == displayBounds.minY
-            else {
-                continue
-            }
-            itemInfos[windowID] = item.info
-            itemFrames[windowID] = itemFrame
-            windowIDs.append(windowID)
-            frame = frame.union(itemFrame)
-        }
-
-        if
-            let compositeImage = ScreenCapture.captureWindows(windowIDs, option: option),
-            CGFloat(compositeImage.width) == frame.width * backingScaleFactor
-        {
-            for windowID in windowIDs {
-                guard
-                    let itemInfo = itemInfos[windowID],
-                    let itemFrame = itemFrames[windowID]
-                else {
-                    continue
-                }
-
-                let frame = CGRect(
-                    x: (itemFrame.origin.x - frame.origin.x) * backingScaleFactor,
-                    y: (itemFrame.origin.y - frame.origin.y) * backingScaleFactor,
-                    width: itemFrame.width * backingScaleFactor,
-                    height: itemFrame.height * backingScaleFactor
-                )
-
-                guard let itemImage = compositeImage.cropping(to: frame) else {
-                    continue
-                }
-
-                images[itemInfo] = itemImage
-            }
-        } else {
-            Logger.imageCache.warning("Composite image capture failed. Attempting to capturing items individually.")
-
-            for windowID in windowIDs {
-                guard
-                    let itemInfo = itemInfos[windowID],
-                    let itemFrame = itemFrames[windowID]
-                else {
-                    continue
-                }
-
-                let frame = CGRect(
-                    x: 0,
-                    y: ((itemFrame.height * backingScaleFactor) / 2) - (defaultItemThickness / 2),
-                    width: itemFrame.width * backingScaleFactor,
-                    height: defaultItemThickness
-                )
-
-                guard
-                    let itemImage = ScreenCapture.captureWindow(windowID, option: option),
-                    let croppedImage = itemImage.cropping(to: frame)
-                else {
-                    continue
-                }
-
-                images[itemInfo] = croppedImage
-            }
-        }
-
-        return images
-    }
-
-    /// Updates the cache for the given sections, without checking whether caching is necessary.
-    func updateCacheWithoutChecks(sections: [MenuBarSection.Name]) async {
+    /// Takes pictures of the items that need one.
+    ///
+    /// - Parameter isForced: Take pictures even though items may move. Only
+    ///   use this if they don't for now.
+    func updateCache(whileRearranging isForced: Bool = false) async {
         guard
             let appState,
-            let screen = NSScreen.main
+            ScreenCapture.cachedCheckPermissions(),
+            isForced || !appState.itemManager.isRearranging,
+            let displayID = appState.itemManager.itemCache.displayID,
+            let screen = NSScreen.screens.first(where: { $0.displayID == displayID })
         else {
             return
         }
 
-        var newImages = [MenuBarItemInfo: CGImage]()
-
-        for section in sections {
-            guard await !appState.itemManager.itemCache[section].isEmpty else {
-                continue
-            }
-            let sectionImages = await createImages(for: section, screen: screen)
-            guard !sectionImages.isEmpty else {
-                Logger.imageCache.warning("Update image cache failed for \(section.logString)")
-                continue
-            }
-            newImages.merge(sectionImages) { (_, new) in new }
+        let state = appState.navigationState
+        let isInterfaceVisible = state.isIceBarPresented || state.isSearchPresented || state.isSettingsPresented
+        let visibleItems = appState.itemManager.itemCache.managedItems.filter(\.isOnScreen)
+        // Once an item is hidden it's too late to take its picture, so make
+        // sure that there is one, even if it's not needed right now.
+        let items = visibleItems.filter { item in
+            (isInterfaceVisible || !capturedTags.contains(item.tag)) &&
+            // These have an open menu, so they're highlighted.
+            !appState.itemManager.isTemporarilyShown(item)
+        }
+        guard !items.isEmpty else {
+            return
         }
 
-        await MainActor.run { [newImages] in
-            images.merge(newImages) { (_, new) in new }
+        // The items may have moved since they were cached, or may do so while
+        // the picture is being taken. It would show a different item then.
+        let positions = await MenuBarReader.drawnPositions(on: displayID)
+        guard
+            let window = WindowInfo.menuBarAgentWindow(for: displayID),
+            let capture = await ScreenCapture.capture(
+                [window.windowID],
+                in: window.bounds,
+                scale: screen.backingScaleFactor
+            )
+        else {
+            return
         }
 
-        self.screen = screen
-        self.menuBarHeight = screen.getMenuBarHeight()
+        let unchangedPositions = await MenuBarReader.drawnPositions(on: displayID).intersection(positions)
+        guard isForced || !appState.itemManager.isRearranging else {
+            return
+        }
+
+        let scale = screen.backingScaleFactor
+        var newImages = images
+        for item in items where unchangedPositions.contains(.init(pid: item.ownerPID, frame: item.bounds)) {
+            let limits = Self.limits(of: item, among: visibleItems)
+            let transform = CGAffineTransform(scaleX: scale, y: scale)
+                .translatedBy(x: -window.bounds.minX, y: -window.bounds.minY)
+            let cropRect = Self.drawnRect(
+                in: capture,
+                around: item.bounds.applying(transform),
+                limits: limits.applying(transform)
+            )
+            if let image = capture.cropping(to: cropRect), !image.isTransparent() {
+                newImages[item.tag] = CapturedImage(cgImage: image, scale: scale)
+                capturedTags.insert(item.tag)
+            }
+        }
+        if images != newImages {
+            images = newImages
+        }
     }
 
-    /// Updates the cache for the given sections, if necessary.
-    func updateCache(sections: [MenuBarSection.Name]) async {
-        guard let appState else {
-            return
-        }
-
-        let isIceBarPresented = await appState.navigationState.isIceBarPresented
-        let isSearchPresented = await appState.navigationState.isSearchPresented
-
-        if !isIceBarPresented && !isSearchPresented {
-            guard await appState.navigationState.isAppFrontmost else {
-                logSkippingCache(reason: "Ice Bar not visible, app not frontmost")
-                return
-            }
-            guard await appState.navigationState.isSettingsPresented else {
-                logSkippingCache(reason: "Ice Bar not visible, Settings not visible")
-                return
-            }
-            guard case .menuBarLayout = await appState.navigationState.settingsNavigationIdentifier else {
-                logSkippingCache(reason: "Ice Bar not visible, Settings visible but not on Menu Bar Layout")
-                return
-            }
-        }
-
-        guard await !appState.itemManager.isMovingItem else {
-            logSkippingCache(reason: "an item is currently being moved")
-            return
-        }
-
-        guard await !appState.itemManager.itemHasRecentlyMoved else {
-            logSkippingCache(reason: "an item was recently moved")
-            return
-        }
-
-        await updateCacheWithoutChecks(sections: sections)
+    /// Returns the area that an item can use without touching its neighbors.
+    private static func limits(of item: MenuBarItem, among items: [MenuBarItem]) -> CGRect {
+        let maximumOverflow: CGFloat = 8
+        let leadingGap = items.map { item.bounds.minX - $0.bounds.maxX }.filter { $0 >= 0 }.min() ?? .infinity
+        let trailingGap = items.map { $0.bounds.minX - item.bounds.maxX }.filter { $0 >= 0 }.min() ?? .infinity
+        let leading = min(leadingGap / 2, maximumOverflow)
+        let trailing = min(trailingGap / 2, maximumOverflow)
+        return CGRect(
+            x: item.bounds.minX - leading,
+            y: item.bounds.minY,
+            width: leading + item.bounds.width + trailing,
+            height: item.bounds.height
+        )
     }
 
-    /// Updates the cache for all sections, if necessary.
-    func updateCache() async {
-        guard let appState else {
-            return
+    /// Extends an item's frame to contain everything that is drawn for it.
+    ///
+    /// Some items, such as the clock, are slightly wider than macOS says.
+    private static func drawnRect(in capture: CGImage, around frame: CGRect, limits: CGRect) -> CGRect {
+        func drawnWidth(from minX: CGFloat, to maxX: CGFloat, trimming edge: CGRectEdge) -> CGFloat {
+            let rect = CGRect(x: minX, y: frame.minY, width: maxX - minX, height: frame.height).integral
+            guard
+                rect.width > 0,
+                let image = capture.cropping(to: rect),
+                !image.isTransparent()
+            else {
+                return 0
+            }
+            return CGFloat(image.trimmingTransparency(around: [edge])?.width ?? 0)
         }
 
-        let isIceBarPresented = await appState.navigationState.isIceBarPresented
-        let isSearchPresented = await appState.navigationState.isSearchPresented
-        let isSettingsPresented = await appState.navigationState.isSettingsPresented
-
-        var sectionsNeedingDisplay = [MenuBarSection.Name]()
-        if isSettingsPresented || isSearchPresented {
-            sectionsNeedingDisplay = MenuBarSection.Name.allCases
-        } else if
-            isIceBarPresented,
-            let section = await appState.menuBarManager.iceBarPanel.currentSection
-        {
-            sectionsNeedingDisplay.append(section)
-        }
-
-        await updateCache(sections: sectionsNeedingDisplay)
+        let leading = drawnWidth(from: limits.minX, to: frame.minX, trimming: .minXEdge)
+        let trailing = drawnWidth(from: frame.maxX, to: limits.maxX, trimming: .maxXEdge)
+        return CGRect(
+            x: frame.minX - leading,
+            y: frame.minY,
+            width: leading + frame.width + trailing,
+            height: frame.height
+        )
     }
-}
-
-// MARK: - Logger
-
-private extension Logger {
-    static let imageCache = Logger(category: "MenuBarItemImageCache")
 }

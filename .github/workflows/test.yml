@@ -1,0 +1,15 @@
+name: Test
+on:
+  push:
+    branches: [ "main" ]
+  pull_request:
+jobs:
+  core:
+    # The app itself needs Xcode 27 to build. This only covers the logic in
+    # MeltCore, which runs anywhere.
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test MeltCore
+        run: swift test
+        working-directory: Packages/MeltCore

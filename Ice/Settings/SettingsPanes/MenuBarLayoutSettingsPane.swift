@@ -3,87 +3,201 @@
 //  Ice
 //
 
+import MeltCore
 import SwiftUI
 
 struct MenuBarLayoutSettingsPane: View {
     @EnvironmentObject var appState: AppState
+    @ObservedObject var itemManager: MenuBarItemManager
+    @ObservedObject var layoutStore: LayoutStore
+    @State private var editedProfile: EditedProfile?
+    @State private var editedName = ""
 
-    var body: some View {
-        if !ScreenCapture.cachedCheckPermissions() {
-            missingScreenRecordingPermission
-        } else if appState.menuBarManager.isMenuBarHiddenBySystemUserDefaults {
-            cannotArrange
-        } else {
-            IceForm(alignment: .leading, spacing: 20) {
-                header
-                layoutBars
-            }
-        }
+    private enum EditedProfile {
+        case new
+        case existing(UUID)
     }
 
-    @ViewBuilder
-    private var header: some View {
-        Text("Drag to arrange your menu bar items")
-            .font(.title2)
+    private var hasItems: Bool {
+        !itemManager.itemCache.managedItems.isEmpty
+    }
 
-        IceGroupBox {
-            AnnotationView(
-                alignment: .center,
-                font: .callout.bold()
-            ) {
-                Label {
-                    Text("Tip: you can also arrange menu bar items by Command + dragging them in the menu bar")
-                } icon: {
-                    Image(systemName: "lightbulb")
+    private var isOverriddenByTrigger: Bool {
+        layoutStore.activeProfile.id != layoutStore.library.selectedID
+    }
+
+    var body: some View {
+        IceForm(spacing: 20) {
+            if let issue = itemManager.issue {
+                CalloutBox(systemImage: "exclamationmark.triangle") {
+                    Text(issue.message)
+                }
+            }
+            header
+            layoutBars
+            IceSection("Profiles") {
+                profilePicker
+            }
+            SpacersSection(spacerManager: appState.spacerManager)
+        }
+        .alert(
+            "Profile Name",
+            isPresented: Binding { editedProfile != nil } set: { if !$0 { editedProfile = nil } },
+            presenting: editedProfile
+        ) { profile in
+            TextField("Name", text: $editedName)
+            Button("Cancel", role: .cancel) { }
+            Button("Save") {
+                switch profile {
+                case .new: layoutStore.addProfile(named: editedName)
+                case .existing(let id): layoutStore.renameProfile(id, to: editedName)
                 }
             }
         }
     }
 
-    @ViewBuilder
+    private var header: some View {
+        IceSection {
+            VStack(spacing: 3) {
+                Text("Drag to arrange your menu bar items into different sections.")
+                    .font(.title3.bold())
+                Text("Melt moves items in the menu bar to match, so they may move around for a moment.")
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(.secondary)
+            }
+            .padding(15)
+        }
+    }
+
     private var layoutBars: some View {
-        VStack(spacing: 25) {
+        VStack(spacing: 20) {
             ForEach(MenuBarSection.Name.allCases, id: \.self) { section in
                 layoutBar(for: section)
             }
         }
-    }
-
-    @ViewBuilder
-    private var cannotArrange: some View {
-        Text("Ice cannot arrange menu bar items in automatically hidden menu bars")
-            .font(.title3)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
-    }
-
-    @ViewBuilder
-    private var missingScreenRecordingPermission: some View {
-        VStack {
-            Text("Menu bar layout requires screen recording permissions")
-                .font(.title2)
-
-            Button {
-                appState.navigationState.settingsNavigationIdentifier = .advanced
-            } label: {
-                Text("Go to Advanced Settings")
+        .opacity(hasItems ? 1 : 0.75)
+        .blur(radius: hasItems ? 0 : 5)
+        .allowsHitTesting(hasItems)
+        .overlay {
+            if !hasItems {
+                VStack {
+                    Text("Loading menu bar items…")
+                    ProgressView()
+                }
+                .font(.title)
             }
-            .buttonStyle(.link)
         }
     }
 
     @ViewBuilder
-    private func layoutBar(for section: MenuBarSection.Name) -> some View {
+    private func layoutBar(for name: MenuBarSection.Name) -> some View {
         if
-            let section = appState.menuBarManager.section(withName: section),
+            let section = appState.menuBarManager.section(withName: name),
             section.isEnabled
         {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("\(section.name.displayString) Section")
-                    .font(.system(size: 14))
-                    .padding(.leading, 2)
+            VStack(alignment: .leading) {
+                Text(name.localized)
+                    .font(.headline)
+                    .padding(.leading, 8)
 
-                LayoutBar(section: section)
-                    .environmentObject(appState.imageCache)
+                LayoutBar(section: name)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var profilePicker: some View {
+        let profiles = layoutStore.library.profiles
+
+        IcePicker("Current profile", selection: Binding {
+            layoutStore.library.selectedID
+        } set: { id in
+            layoutStore.selectProfile(id)
+        }) {
+            ForEach(profiles) { profile in
+                Text(profile.name).tag(profile.id)
+            }
+        }
+        .annotation("Each profile has its own hidden and always-hidden items.")
+
+        if isOverriddenByTrigger {
+            CalloutBox(systemImage: "wand.and.stars") {
+                Text("A trigger is using “\(layoutStore.activeProfile.name)” at the moment. Changes apply to that profile.")
+            }
+        }
+
+        HStack {
+            Button("New Profile…") {
+                editedName = ""
+                editedProfile = .new
+            }
+            Spacer()
+            Button("Rename…") {
+                editedName = layoutStore.library[layoutStore.library.selectedID]?.name ?? ""
+                editedProfile = .existing(layoutStore.library.selectedID)
+            }
+            Button("Delete", role: .destructive) {
+                let id = layoutStore.library.selectedID
+                appState.settings.hotkeys.remove(.profile(id))
+                layoutStore.removeProfile(id)
+            }
+            .disabled(profiles.count == 1)
+        }
+    }
+}
+
+extension MenuBarItemManager.Issue {
+    /// A description to show to the user.
+    var message: LocalizedStringKey {
+        switch self {
+        case .unsupported:
+            "This version of macOS doesn't support hiding the clock or Control Center."
+        case .rejected:
+            "macOS refused to hide the clock or Control Center. Try logging out and back in."
+        case .notInApplications:
+            "Move Melt to the Applications folder. Otherwise, its own icon disappears along with the clock or Control Center."
+        case .notArranged:
+            "Some items couldn't be moved to their section. Try holding ⌘ Command and dragging them in the menu bar."
+        }
+    }
+}
+
+// MARK: - SpacersSection
+
+private struct SpacersSection: View {
+    @ObservedObject var spacerManager: SpacerManager
+
+    var body: some View {
+        IceSection("Spacers") {
+            ForEach($spacerManager.spacers) { $spacer in
+                HStack {
+                    TextField("Text or emoji", text: $spacer.text, prompt: Text("Blank"))
+                        .labelsHidden()
+                        .frame(width: 120)
+                    if spacer.text.isEmpty {
+                        IceSlider(
+                            "\(Int(spacer.width)) pt",
+                            value: $spacer.width,
+                            in: MenuBarSpacer.widthRange,
+                            step: 2
+                        )
+                    } else {
+                        Spacer()
+                    }
+                    Button("Remove", systemImage: "minus.circle") {
+                        spacerManager.spacers.removeAll { $0.id == spacer.id }
+                    }
+                    .labelStyle(.iconOnly)
+                    .buttonStyle(.borderless)
+                }
+            }
+            HStack {
+                Text("Separate items with a blank space, a label, or an emoji.")
+                    .foregroundStyle(.secondary)
+                Spacer()
+                Button("Add Spacer") {
+                    spacerManager.spacers.append(MenuBarSpacer())
+                }
             }
         }
     }

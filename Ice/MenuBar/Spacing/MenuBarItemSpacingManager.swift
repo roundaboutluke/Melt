@@ -4,7 +4,7 @@
 //
 
 import Cocoa
-import Combine
+import OSLog
 
 /// Manager for menu bar item spacing.
 @MainActor
@@ -28,16 +28,22 @@ final class MenuBarItemSpacingManager {
         let failedApps: [String]
 
         var errorDescription: String? {
-            "The following applications failed to quit and were not restarted:\n" + failedApps.joined(separator: "\n")
+            "The following apps are still using the old spacing:\n" + failedApps.joined(separator: "\n")
         }
 
         var recoverySuggestion: String? {
-            "You may need to log out for the changes to take effect."
+            "Quit and reopen them, or log out and back in."
         }
     }
 
-    /// Delay before force terminating an app.
-    private let forceTerminateDelay = 1
+    /// Logger for the menu bar item spacing manager.
+    private let logger = Logger(category: "MenuBarItemSpacingManager")
+
+    /// How long to wait for an app to quit.
+    ///
+    /// Apps that take longer probably ask the user to save their work, so they
+    /// must not be terminated by force.
+    private let quitTimeout = Duration.seconds(5)
 
     /// The offset to apply to the default spacing and padding.
     /// Does not take effect until ``applyOffset()`` is called.
@@ -68,51 +74,21 @@ final class MenuBarItemSpacingManager {
         try await runCommand("defaults", with: ["-currentHost", "write", "-globalDomain", key.rawValue, "-int", String(key.defaultValue + offset)])
     }
 
-    /// Returns a log string for the given app.
-    private nonisolated func logString(for app: NSRunningApplication) -> String {
-        app.localizedName ?? app.bundleIdentifier ?? "<NIL>"
-    }
-
-    /// Asynchronously signals the given app to quit.
+    /// Asks the given app to quit, and waits until it has.
     private func signalAppToQuit(_ app: NSRunningApplication) async throws {
-        if app.isTerminated {
-            Logger.spacing.debug("Application \"\(logString(for: app))\" is already terminated")
-            return
-        } else {
-            Logger.spacing.debug("Signaling application \"\(logString(for: app))\" to quit")
-        }
-
+        logger.debug("Signaling application \"\(app.logString, privacy: .public)\" to quit")
         app.terminate()
 
-        var cancellable: AnyCancellable?
-        return try await withCheckedThrowingContinuation { continuation in
-            let timeoutTask = Task {
-                try await Task.sleep(for: .seconds(forceTerminateDelay))
-                if !app.isTerminated {
-                    Logger.spacing.debug("Application \"\(logString(for: app))\" did not terminate within \(forceTerminateDelay) seconds, attempting to force terminate")
-                    app.forceTerminate()
-                }
-            }
-
-            cancellable = app.publisher(for: \.isTerminated).sink { [weak self] isTerminated in
-                guard
-                    let self,
-                    isTerminated
-                else {
-                    return
-                }
-                timeoutTask.cancel()
-                cancellable?.cancel()
-                Logger.spacing.debug("Application \"\(logString(for: app))\" terminated successfully")
-                continuation.resume()
-            }
+        let deadline = ContinuousClock.now + quitTimeout
+        while !app.isTerminated, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(100))
         }
     }
 
     /// Asynchronously launches the app at the given URL.
     private nonisolated func launchApp(at applicationURL: URL, bundleIdentifier: String) async throws {
         if let app = NSWorkspace.shared.runningApplications.first(where: { $0.bundleIdentifier == bundleIdentifier }) {
-            Logger.spacing.debug("Application \"\(logString(for: app))\" is already open, so skipping launch")
+            logger.debug("Application \"\(app.logString, privacy: .public)\" is already open, so skipping launch")
             return
         }
         let configuration = NSWorkspace.OpenConfiguration()
@@ -143,7 +119,7 @@ final class MenuBarItemSpacingManager {
     /// Applies the current ``offset``.
     ///
     /// - Note: Calling this restarts all apps with a menu bar item.
-    func applyOffset() async throws {
+    func applyOffset(appState: AppState) async throws {
         if offset == 0 {
             try await removeValue(forKey: .spacing)
             try await removeValue(forKey: .padding)
@@ -154,62 +130,41 @@ final class MenuBarItemSpacingManager {
 
         try? await Task.sleep(for: .milliseconds(100))
 
-        let items = MenuBarItem.getMenuBarItems(onScreenOnly: false, activeSpaceOnly: true)
-        let pids = Set(items.map { $0.ownerPID })
+        await appState.itemManager.cacheItems()
 
-        var failedApps = [String]()
+        // Apple's items all belong to system processes that can't simply be
+        // relaunched, so those only change after logging out.
+        let apps = Set(appState.itemManager.itemCache.managedItems.compactMap(\.sourceApplication)).filter { app in
+            app != .current && app.bundleIdentifier?.hasPrefix("com.apple.") == false
+        }
 
-        await withTaskGroup(of: Void.self) { group in
-            for pid in pids {
-                guard
-                    let app = NSRunningApplication(processIdentifier: pid),
-                    app.bundleIdentifier != "com.apple.controlcenter", // ControlCenter handles its own relaunch, so skip it.
-                    app != .current
-                else {
-                    break
-                }
+        let failedApps = await withTaskGroup(of: String?.self) { group in
+            for app in apps {
                 group.addTask { @MainActor in
                     do {
                         try await self.relaunchApp(app)
+                        return nil
                     } catch {
-                        guard let name = app.localizedName else {
-                            return
-                        }
-                        if app.bundleIdentifier == "com.apple.Spotlight" {
-                            // Spotlight automatically relaunches, so only consider it a failure if it never quit.
-                            if
-                                let latestSpotlightInstance = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.Spotlight").first,
-                                latestSpotlightInstance.processIdentifier == app.processIdentifier
-                            {
-                                failedApps.append(name)
-                            }
-                        } else {
-                            failedApps.append(name)
-                        }
+                        return app.logString
                     }
                 }
             }
-        }
-
-        try? await Task.sleep(for: .milliseconds(100))
-
-        if let app = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.controlcenter").first {
-            do {
-                try await signalAppToQuit(app)
-            } catch {
-                if let name = app.localizedName {
-                    failedApps.append(name)
+            return await group.reduce(into: [String]()) { names, name in
+                if let name {
+                    names.append(name)
                 }
             }
         }
 
         if !failedApps.isEmpty {
-            throw GroupedRelaunchError(failedApps: failedApps)
+            throw GroupedRelaunchError(failedApps: failedApps.sorted())
         }
     }
 }
 
-// MARK: - Logger
-private extension Logger {
-    static let spacing = Logger(category: "Spacing")
+private extension NSRunningApplication {
+    /// A string to use for logging purposes.
+    var logString: String {
+        localizedName ?? bundleIdentifier ?? "<NIL>"
+    }
 }

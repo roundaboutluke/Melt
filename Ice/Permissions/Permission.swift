@@ -3,10 +3,8 @@
 //  Ice
 //
 
-import AXSwift
 import Combine
 import Cocoa
-import ScreenCaptureKit
 
 // MARK: - Permission
 
@@ -19,20 +17,25 @@ class Permission: ObservableObject, Identifiable {
 
     /// The title of the permission.
     let title: String
+
     /// Descriptive details for the permission.
     let details: [String]
+
     /// A Boolean value that indicates if the app can work without this permission.
     let isRequired: Bool
 
     /// The URL of the settings pane to open.
     private let settingsURL: URL?
+
     /// The function that checks permissions.
     private let check: () -> Bool
+
     /// The function that requests permissions.
     private let request: () -> Void
 
     /// Observer that runs on a timer to check permissions.
     private var timerCancellable: AnyCancellable?
+
     /// Observer that observes the ``hasPermission`` property.
     private var hasPermissionCancellable: AnyCancellable?
 
@@ -72,12 +75,17 @@ class Permission: ObservableObject, Identifiable {
                 guard let self else {
                     return
                 }
-                hasPermission = check()
+                let newValue = check()
+                if hasPermission != newValue {
+                    hasPermission = newValue
+                }
             }
     }
 
     /// Performs the request and opens the System Settings app to the appropriate pane.
     func performRequest() {
+        // The checks are stopped once the app is set up.
+        configureCancellables()
         request()
         if let settingsURL {
             NSWorkspace.shared.open(settingsURL)
@@ -126,10 +134,10 @@ final class AccessibilityPermission: Permission {
             isRequired: true,
             settingsURL: nil,
             check: {
-                checkIsProcessTrusted()
+                AXHelpers.isProcessTrusted()
             },
             request: {
-                checkIsProcessTrusted(prompt: true)
+                AXHelpers.isProcessTrusted(prompt: true)
             }
         )
     }
@@ -142,13 +150,13 @@ final class ScreenRecordingPermission: Permission {
         super.init(
             title: "Screen Recording",
             details: [
-                "Edit the menu bar's appearance.",
-                "Display images of individual menu bar items.",
+                "Show pictures of menu bar items instead of app icons.",
+                "Match the color of the menu bar and wallpaper.",
             ],
             isRequired: false,
             settingsURL: URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture"),
             check: {
-                ScreenCapture.checkPermissions()
+                ScreenCapture.cachedCheckPermissions(reset: true)
             },
             request: {
                 ScreenCapture.requestPermissions()

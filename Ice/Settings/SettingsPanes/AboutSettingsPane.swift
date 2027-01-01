@@ -7,29 +7,25 @@ import SwiftUI
 
 struct AboutSettingsPane: View {
     @EnvironmentObject var appState: AppState
+    @ObservedObject var updatesManager: UpdatesManager
     @Environment(\.openURL) private var openURL
-
-    private var updatesManager: UpdatesManager {
-        appState.updatesManager
-    }
 
     private var acknowledgementsURL: URL {
         // swiftlint:disable:next force_unwrapping
         Bundle.main.url(forResource: "Acknowledgements", withExtension: "pdf")!
     }
 
-    private var contributeURL: URL {
-        // swiftlint:disable:next force_unwrapping
+    private var iceURL: URL {
         URL(string: "https://github.com/jordanbaird/Ice")!
     }
 
-    private var issuesURL: URL {
-        contributeURL.appendingPathComponent("issues")
-    }
-
-    private var donateURL: URL {
-        // swiftlint:disable:next force_unwrapping
-        URL(string: "https://icemenubar.app/Donate")!
+    private var maintainerCredit: AttributedString {
+        let name = Constants.maintainerName
+        var credit = AttributedString("Maintained by @\(name)")
+        if let range = credit.range(of: "@\(name)") {
+            credit[range].link = Constants.maintainerURL
+        }
+        return credit
     }
 
     private var lastUpdateCheckString: String {
@@ -41,17 +37,25 @@ struct AboutSettingsPane: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            mainForm
-            Spacer(minLength: 20)
-            bottomBar
+        if #available(macOS 26.0, *) {
+            contentForm(cornerStyle: .continuous)
+        } else {
+            contentForm(cornerStyle: .circular)
         }
-        .padding(30)
     }
 
     @ViewBuilder
-    private var mainForm: some View {
-        IceForm(padding: EdgeInsets(top: 5, leading: 30, bottom: 30, trailing: 30), spacing: 0) {
+    private func contentForm(cornerStyle: RoundedCornerStyle) -> some View {
+        IceForm(spacing: 0) {
+            mainContent(containerShape: RoundedRectangle(cornerRadius: 20, style: cornerStyle))
+            Spacer(minLength: 10)
+            bottomBar(containerShape: Capsule(style: cornerStyle))
+        }
+    }
+
+    @ViewBuilder
+    private func mainContent(containerShape: some InsettableShape) -> some View {
+        IceSection(spacing: 0, options: .plain) {
             appIconAndCopyrightSection
                 .layoutPriority(1)
 
@@ -61,9 +65,11 @@ struct AboutSettingsPane: View {
             updatesSection
                 .layoutPriority(1)
         }
-        .scrollDisabled(true)
+        .padding(.top, 5)
+        .padding([.horizontal, .bottom], 30)
         .frame(maxHeight: 500)
-        .background(.quinary, in: RoundedRectangle(cornerRadius: 20, style: .circular))
+        .background(.quinary, in: containerShape)
+        .containerShape(containerShape)
     }
 
     @ViewBuilder
@@ -73,23 +79,28 @@ struct AboutSettingsPane: View {
                 if let nsImage = NSImage(named: NSImage.applicationIconName) {
                     Image(nsImage: nsImage)
                         .resizable()
-                        .aspectRatio(contentMode: .fit)
-                        .frame(width: 225)
+                        .scaledToFit()
+                        .frame(width: 230)
                 }
 
                 VStack(alignment: .leading) {
-                    Text("Ice")
-                        .font(.system(size: 72, weight: .medium))
+                    Text(Constants.displayName)
+                        .font(.system(size: 80))
                         .foregroundStyle(.primary)
 
                     Text("Version \(Constants.versionString)")
-                        .font(.system(size: 18))
+                        .font(.system(size: 15))
+                        .foregroundStyle(.secondary)
+
+                    Text(maintainerCredit)
+                        .font(.system(size: 15))
                         .foregroundStyle(.secondary)
 
                     Text(Constants.copyrightString)
-                        .font(.system(size: 14, weight: .medium))
-                        .foregroundStyle(.tertiary)
+                        .font(.system(size: 14))
+                        .foregroundStyle(.secondary.opacity(0.67))
                 }
+                .fontWeight(.medium)
             }
         }
     }
@@ -97,10 +108,16 @@ struct AboutSettingsPane: View {
     @ViewBuilder
     private var updatesSection: some View {
         IceSection(options: .hasDividers) {
-            automaticallyCheckForUpdates
-            automaticallyDownloadUpdates
-            if updatesManager.canCheckForUpdates {
-                checkForUpdates
+            if UpdatesManager.isConfigured {
+                automaticallyCheckForUpdates
+                automaticallyDownloadUpdates
+                if updatesManager.canCheckForUpdates {
+                    checkForUpdates
+                }
+            } else {
+                Button("View Releases") {
+                    openURL(Constants.releasesURL)
+                }
             }
         }
         .frame(maxWidth: 600)
@@ -110,7 +127,7 @@ struct AboutSettingsPane: View {
     private var automaticallyCheckForUpdates: some View {
         Toggle(
             "Automatically check for updates",
-            isOn: updatesManager.bindings.automaticallyChecksForUpdates
+            isOn: $updatesManager.automaticallyChecksForUpdates
         )
     }
 
@@ -118,7 +135,7 @@ struct AboutSettingsPane: View {
     private var automaticallyDownloadUpdates: some View {
         Toggle(
             "Automatically download updates",
-            isOn: updatesManager.bindings.automaticallyDownloadsUpdates
+            isOn: $updatesManager.automaticallyDownloadsUpdates
         )
     }
 
@@ -135,9 +152,9 @@ struct AboutSettingsPane: View {
     }
 
     @ViewBuilder
-    private var bottomBar: some View {
+    private func bottomBar(containerShape: some InsettableShape) -> some View {
         HStack {
-            Button("Quit Ice") {
+            Button("Quit Melt") {
                 NSApp.terminate(nil)
             }
             Spacer()
@@ -145,18 +162,19 @@ struct AboutSettingsPane: View {
                 NSWorkspace.shared.open(acknowledgementsURL)
             }
             Button("Contribute") {
-                openURL(contributeURL)
+                openURL(Constants.projectURL)
             }
             Button("Report a Bug") {
-                openURL(issuesURL)
+                openURL(Constants.projectURL.appending(path: "issues"))
             }
-            Button("Support Ice", systemImage: "heart.circle.fill") {
-                openURL(donateURL)
+            Button("Based on Ice") {
+                openURL(iceURL)
             }
         }
         .padding(8)
         .buttonStyle(BottomBarButtonStyle())
-        .background(.quinary, in: Capsule(style: .circular))
+        .background(.quinary, in: containerShape)
+        .containerShape(containerShape)
         .frame(height: 40)
     }
 }
@@ -165,7 +183,7 @@ private struct BottomBarButtonStyle: ButtonStyle {
     @State private var isHovering = false
 
     private var borderShape: some InsettableShape {
-        Capsule(style: .circular)
+        ContainerRelativeShape()
     }
 
     func makeBody(configuration: Configuration) -> some View {

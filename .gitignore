@@ -1,3 +1,9 @@
 .DS_Store
 build/
 xcuserdata/
+
+# Local signing configuration
+Config/Local.xcconfig
+
+# Swift packages
+.build/
