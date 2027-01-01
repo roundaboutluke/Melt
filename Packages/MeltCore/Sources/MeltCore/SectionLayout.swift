@@ -53,6 +53,34 @@ public struct SectionLayout: Hashable, Codable, Sendable {
         HiddenSection.allCases.first { units(in: $0).contains(unit) }
     }
 
+    /// The hidden section that an item belongs to, either by itself or because
+    /// all items of its app do.
+    public func section(ofItem unit: HideUnit) -> HiddenSection? {
+        section(of: unit) ?? unit.appUnit.flatMap(section(of:))
+    }
+
+    /// Returns a layout that only contains the units that satisfy a condition.
+    public func filter(_ isIncluded: (HideUnit) -> Bool) -> SectionLayout {
+        SectionLayout(hidden: hidden.filter(isIncluded), alwaysHidden: alwaysHidden.filter(isIncluded))
+    }
+
+    /// Replaces the entry for a whole app with entries for its items, so that
+    /// they can be assigned to different sections.
+    public mutating func split(app bundleID: String, into items: [HideUnit]) {
+        let app = HideUnit.app(bundleID)
+        func replace(in units: inout [HideUnit]) {
+            guard let index = units.firstIndex(of: app) else {
+                return
+            }
+            let new = items.filter { section(of: $0) == nil }
+            units.replaceSubrange(index...index, with: new)
+        }
+        var (hidden, alwaysHidden) = (hidden, alwaysHidden)
+        replace(in: &hidden)
+        replace(in: &alwaysHidden)
+        (self.hidden, self.alwaysHidden) = (hidden, alwaysHidden)
+    }
+
     /// Moves a unit to a section.
     ///
     /// - Parameters:

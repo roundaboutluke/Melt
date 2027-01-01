@@ -39,6 +39,7 @@ struct AXElement: @unchecked Sendable {
     }
 
     var identifier: String? { string(kAXIdentifierAttribute) }
+    var role: String? { string(kAXRoleAttribute) }
 
     /// The best available human-readable text.
     var label: String? {

@@ -22,7 +22,42 @@ final class MenuBarItemManager: ObservableObject {
 
     private let logger = Logger(category: "MenuBarItemManager")
 
+    /// Hide the items of their section, and everything to the left.
+    private let dividers: [HiddenSection: SectionDivider] = [
+        .hidden: SectionDivider(name: "Hidden"),
+        .alwaysHidden: SectionDivider(name: "AlwaysHidden"),
+    ]
+
+    /// Hides items that can't be moved to the left of a divider.
     private let visibility = VisibilityController()
+
+    /// The items that macOS reports as drawn. It takes almost a second to
+    /// notice that an item was hidden.
+    private var drawnTags = Set<MenuBarItemTag>()
+
+    /// The items that don't fit in the menu bar.
+    private var overflowingTags = Set<MenuBarItemTag>()
+
+    /// The arrow that shows the items that don't fit.
+    private var arrowFrame: CGRect?
+
+    /// Where the items are in relation to the dividers, as far as is known.
+    /// Differs from the layout until the items have been arranged.
+    private var arrangedSections = [MenuBarItemTag: HiddenSection?]()
+
+    /// The arrangements that were already tried. They aren't repeated, as not
+    /// every app allows its items to be moved.
+    private var attempts = Set<ArrangementAttempt>()
+
+    /// The items that were there when a divider couldn't be placed. It isn't
+    /// worth trying again until there are others.
+    private var unplaceableItems: Set<ArrangementAttempt>?
+
+    private var arrangementTask: Task<Void, Never>?
+
+    /// A Boolean value that indicates whether everything is shown because the
+    /// items are being arranged.
+    private var isArranging = false
 
     /// The elements used to interact with the items.
     private var elements = [MenuBarItemTag: AXElement]()
@@ -30,6 +65,9 @@ final class MenuBarItemManager: ObservableObject {
     /// Units that are shown for a short while, regardless of their section.
     private var temporarilyShown = Set<HideUnit>()
     private var rehideTask: Task<Void, Never>?
+
+    /// A Boolean value that indicates whether the arrow was opened by the app.
+    private var hasOpenedArrow = false
 
     /// A Boolean value that indicates whether everything is shown for a short
     /// while, because macOS wouldn't open Notification Center otherwise.
@@ -46,13 +84,21 @@ final class MenuBarItemManager: ObservableObject {
 
     /// Reasons why hiding can't work.
     enum Issue {
-        /// This version of macOS lacks the required functionality.
+        /// This version of macOS can't hide the clock and Control Center.
         case unsupported
-        /// macOS refused to hide the items.
+        /// macOS refused to hide the clock or Control Center.
         case rejected
-        /// macOS only keeps showing the app's own icon while hiding others if
-        /// the app is in the Applications folder.
+        /// macOS only keeps showing the app's own icon while hiding the clock
+        /// or Control Center if the app is in the Applications folder.
         case notInApplications
+        /// The items couldn't be sorted into their sections.
+        case notArranged
+    }
+
+    private struct ArrangementAttempt: Hashable {
+        let tag: MenuBarItemTag
+        let pid: pid_t
+        let section: HiddenSection?
     }
 
     // MARK: Setup
@@ -62,7 +108,9 @@ final class MenuBarItemManager: ObservableObject {
         if effectiveLayout != SectionLayout() {
             // Last chance to take pictures of the items that are about to be hidden.
             await cacheItems()
-            await appState.imageCache.updateCache()
+            if itemCache.managedItems.contains(where: { intendedSection(of: $0) != nil && appState.imageCache.images[$0.tag] == nil }) {
+                await appState.imageCache.updateCache()
+            }
         }
         configureCancellables(with: appState)
         updateVisibility()
@@ -70,17 +118,31 @@ final class MenuBarItemManager: ObservableObject {
     }
 
     private func configureCancellables(with appState: AppState) {
+        // A different layout gives every item another chance.
+        appState.layoutStore.objectWillChange
+            .sink { [weak self] in
+                self?.allowAnotherAttempt()
+            }
+            .store(in: &cancellables)
+
         // Anything that affects what should be hidden.
         Publishers.MergeMany(appState.menuBarManager.sections.map { $0.controlItem.$state.replace(with: ()) })
             .merge(
                 with: appState.layoutStore.objectWillChange.replace(with: ()),
                 appState.settings.advanced.$enableAlwaysHiddenSection.replace(with: ())
             )
+            .merge(
+                // The dividers depend on the sizes of the displays.
+                with: NotificationCenter.default
+                    .publisher(for: NSApplication.didChangeScreenParametersNotification)
+                    .replace(with: ())
+            )
             // These publish before the value changes, so wait for the change.
             .receive(on: DispatchQueue.main)
             .sink { [weak self] in
                 self?.updateVisibility()
                 self?.rebuildCache()
+                self?.arrangeIfNeeded()
             }
             .store(in: &cancellables)
 
@@ -102,6 +164,7 @@ final class MenuBarItemManager: ObservableObject {
             .sink { [weak self] in
                 Task {
                     await self?.cacheItems()
+                    self?.arrangeIfNeeded()
                 }
             }
             .store(in: &cancellables)
@@ -124,8 +187,9 @@ final class MenuBarItemManager: ObservableObject {
     /// to their new position.
     var isRearranging: Bool {
         // macOS animates items after others have been hidden or shown.
+        isArranging ||
         lastMoveOperationOccurred(within: .seconds(1)) ||
-        lastVisibilityChange.map { $0.duration(to: .now) <= .milliseconds(600) } ?? false
+        lastVisibilityChange.map { $0.duration(to: .now) <= .seconds(1) } ?? false
     }
 
     /// Returns a Boolean value that indicates whether an item is only shown
@@ -148,6 +212,37 @@ final class MenuBarItemManager: ObservableObject {
         return SectionLayout(hidden: layout.hidden + layout.alwaysHidden)
     }
 
+    /// Returns the section that an item should be in.
+    private func intendedSection(of item: MenuBarItem) -> HiddenSection? {
+        guard let appState, let unit = item.unit, !unit.isPinned else {
+            return nil
+        }
+        let shownUnits = appState.layoutStore.outcome.shownUnits
+        if shownUnits.contains(unit) || unit.appUnit.map(shownUnits.contains) == true {
+            return nil
+        }
+        return effectiveLayout.section(ofItem: unit)
+    }
+
+    /// Returns the section that an item is actually in.
+    private func arrangedSection(of item: MenuBarItem) -> HiddenSection? {
+        arrangedSections[item.tag] ?? intendedSection(of: item)
+    }
+
+    /// Returns a Boolean value that indicates whether an item is currently
+    /// being hidden.
+    private func isConcealed(_ item: MenuBarItem) -> Bool {
+        if let unit = item.unit, visibility.currentPlan?.concealed.contains(unit) == true {
+            return true
+        }
+        let isHidden = dividers[.hidden]?.state == .active
+        return switch arrangedSection(of: item) {
+        case .hidden: isHidden
+        case .alwaysHidden: isHidden || dividers[.alwaysHidden]?.state == .active
+        case nil: false
+        }
+    }
+
     /// Hides and shows items to match the current state.
     private func updateVisibility() {
         guard let appState else {
@@ -163,32 +258,63 @@ final class MenuBarItemManager: ObservableObject {
             }
         }
 
-        let plan = isSuspended ? nil : VisibilityPlan(.init(
-            layout: effectiveLayout,
+        let items = itemCache.managedItems
+        for item in items where item.unit.map(temporarilyShown.contains) == true {
+            switch arrangedSection(of: item) {
+            case .hidden: revealed.insert(.hidden)
+            case .alwaysHidden: revealed.formUnion([.hidden, .alwaysHidden])
+            case nil: break
+            }
+        }
+
+        var isChanged = false
+        for (section, divider) in dividers {
+            let isNeeded = !isArranging && !isSuspended && !revealed.contains(section) &&
+                items.contains { arrangedSection(of: $0) == section }
+            if divider.setState(isNeeded ? .active : .inactive) {
+                isChanged = true
+            }
+        }
+
+        // The only items that can't be moved are the clock and Control Center.
+        // Hiding those takes a method that has side effects, so avoid it for
+        // everything else.
+        let plan = isSuspended || isArranging ? nil : VisibilityPlan(.init(
+            layout: effectiveLayout.filter(\.isPinned),
             revealedSections: revealed,
             exemptUnits: temporarilyShown.union(appState.layoutStore.outcome.shownUnits),
             runningBundleIDs: Set(NSWorkspace.shared.runningApplications.compactMap(\.bundleIdentifier)),
             ownBundleID: Constants.bundleIdentifier
         ))
-
         if visibility.apply(plan) {
+            isChanged = true
+        }
+
+        if isChanged {
             lastVisibilityChange = .now
             Task {
                 // Give macOS a moment to lay out the menu bar.
                 try? await Task.sleep(for: .milliseconds(150))
                 await cacheItems()
+                // By now, macOS knows which items are hidden.
+                try? await Task.sleep(for: .seconds(1))
+                await cacheItems()
+                arrangeIfNeeded()
             }
         }
         updateIssue()
     }
 
     private func updateIssue() {
-        let new: Issue? = if !MenuBarRestriction.isSupported {
+        let hidesPinnedItems = effectiveLayout.filter(\.isPinned) != SectionLayout()
+        let new: Issue? = if hidesPinnedItems, !MenuBarRestriction.isSupported {
             .unsupported
-        } else if visibility.wasRejected {
+        } else if hidesPinnedItems, visibility.wasRejected {
             .rejected
-        } else if !Bundle.main.bundlePath.hasPrefix("/Applications/") {
+        } else if hidesPinnedItems, !Bundle.main.bundlePath.hasPrefix("/Applications/") {
             .notInApplications
+        } else if itemCache.managedItems.contains(where: { $0.isOnScreen && isMisplaced($0) && wasAttempted($0) }) {
+            .notArranged
         } else {
             nil
         }
@@ -199,6 +325,8 @@ final class MenuBarItemManager: ObservableObject {
 
     /// Shows everything. Call this before the app quits.
     func showAllItems() {
+        arrangementTask?.cancel()
+        dividers.values.forEach { $0.setState(.inactive) }
         visibility.apply(nil)
     }
 }
@@ -245,6 +373,9 @@ extension MenuBarItemManager {
             }
             let snapshot = await MenuBarReader.read(apps: apps, display: displayID)
             elements = snapshot.elements
+            drawnTags = Set(snapshot.items.lazy.filter(\.isOnScreen).map(\.tag))
+            overflowingTags = snapshot.overflowingTags
+            arrowFrame = snapshot.arrowFrame
             rebuildCache(items: snapshot.items, displayID: displayID)
         }
         cacheTask = task
@@ -261,11 +392,22 @@ extension MenuBarItemManager {
 
     private func rebuildCache(items allItems: [MenuBarItem], displayID: CGDirectDisplayID?) {
         let layout = effectiveLayout
-        let items = allItems.removingDuplicates()
+        let items = allItems.removingDuplicates().map { item in
+            var item = item
+            item.isOnScreen = drawnTags.contains(item.tag) && !isConcealed(item)
+            return item
+        }
 
         func hiddenItems(in section: HiddenSection) -> [MenuBarItem] {
             layout.units(in: section).flatMap { unit in
-                let matches = items.filter { $0.unit == unit }
+                let matches = items.filter { item in
+                    guard let itemUnit = item.unit else {
+                        return false
+                    }
+                    // An entry for the item itself takes precedence over the one
+                    // for its app.
+                    return itemUnit == unit || (itemUnit.appUnit == unit && layout.section(of: itemUnit) == nil)
+                }
                 if matches.isEmpty, case .system(let item) = unit {
                     return [MenuBarReader.hiddenSystemItem(item)]
                 }
@@ -285,7 +427,7 @@ extension MenuBarItemManager {
                 guard let unit = item.unit else {
                     return true
                 }
-                return layout.section(of: unit) == nil
+                return layout.section(ofItem: unit) == nil
             }
             .sorted { $0.bounds.minX < $1.bounds.minX }
         cache[.hidden] = hiddenItems(in: .hidden)
@@ -297,8 +439,10 @@ extension MenuBarItemManager {
     }
 
     /// Returns a Boolean value that indicates whether a point, in Core Graphics
-    /// coordinates, is inside an item that is currently drawn.
+    /// coordinates, is inside an item that is currently drawn, or the arrow
+    /// that shows the others.
     func isItem(at point: CGPoint) -> Bool {
+        arrowFrame?.contains(point) == true ||
         itemCache.managedItems.contains { $0.isOnScreen && $0.bounds.contains(point) }
     }
 
@@ -355,8 +499,6 @@ extension MenuBarItemManager {
         }
 
         if let unit = item.unit {
-            // Hidden items have no position in the menu bar, so their order is
-            // ours to store.
             let successor: HideUnit? = switch destination {
             case .leftOfItem(let target):
                 target.unit
@@ -365,19 +507,24 @@ extension MenuBarItemManager {
             case nil:
                 nil
             }
+            let siblings = itemCache.managedItems.compactMap(\.unit).filter { $0 != $0.appUnit && $0.appUnit == unit.appUnit }
             appState.layoutStore.updateLayout { layout in
+                if case .item(let bundleID, _) = unit {
+                    layout.split(app: bundleID, into: siblings)
+                }
                 layout.move(unit, to: hiddenSection, before: successor)
             }
         }
 
-        guard section == .visible, let destination else {
+        allowAnotherAttempt()
+        if item.unit?.isPinned == true {
+            updateVisibility()
+            rebuildCache()
             return
         }
-        updateVisibility()
-        guard await waitUntilDrawn(item) else {
-            return
-        }
-        try await move(item, to: destination)
+        arrangementTask?.cancel()
+        arrangementTask = nil
+        try await arrange(placing: item, at: destination)
     }
 
     /// Moves a visible item next to another visible item.
@@ -412,7 +559,13 @@ extension MenuBarItemManager {
             await MenuBarItemDrag.perform(from: item.bounds.center, toX: x)
             appState?.hidEventManager.startAll()
             lastMove = .now
-            try? await Task.sleep(for: .milliseconds(350))
+            for _ in 0..<5 {
+                try? await Task.sleep(for: .milliseconds(70))
+                await cacheItems()
+                if let item = current(item), isPositioned(item, at: destination) {
+                    return
+                }
+            }
         }
         await cacheItems()
         if let item = current(item), !isPositioned(item, at: destination) {
@@ -435,14 +588,406 @@ extension MenuBarItemManager {
     }
 }
 
+// MARK: - Arranging Items
+
+extension MenuBarItemManager {
+    /// Returns a Boolean value that indicates whether an item isn't where it
+    /// should be, in relation to the dividers.
+    private func isMisplaced(_ item: MenuBarItem) -> Bool {
+        guard item.ownerPID != 0 else {
+            return false // A stand-in. There's no way to tell where the item is.
+        }
+        if let section = arrangedSections[item.tag], section != intendedSection(of: item) {
+            return true
+        }
+        if overflowingTags.contains(item.tag) {
+            return false
+        }
+        let isDividerActive = dividers.values.contains { $0.state == .active }
+        let isDrawn = drawnTags.contains(item.tag)
+        return isDividerActive && !isRearranging && item.unit?.isPinned != true && isDrawn == isConcealed(item)
+    }
+
+    private func attempt(for item: MenuBarItem) -> ArrangementAttempt {
+        ArrangementAttempt(tag: item.tag, pid: item.ownerPID, section: intendedSection(of: item))
+    }
+
+    private func wasAttempted(_ item: MenuBarItem) -> Bool {
+        attempts.contains(attempt(for: item))
+    }
+
+    private var needsArrangement: Bool {
+        let items = itemCache.managedItems
+        if unplaceableItems != Set(items.map(attempt)) {
+            let sections = Set(items.compactMap(intendedSection))
+            if sections.contains(where: { dividers[$0]?.position == nil }) {
+                return true
+            }
+        }
+        return items.contains { isMisplaced($0) && !wasAttempted($0) }
+    }
+
+    /// Gives everything another chance, as the user asked for a change.
+    private func allowAnotherAttempt() {
+        attempts.removeAll()
+        unplaceableItems = nil
+    }
+
+    /// Arranges the items once the user isn't doing anything, if necessary.
+    private func arrangeIfNeeded() {
+        guard arrangementTask == nil, !isArranging, !isSuspended, temporarilyShown.isEmpty, needsArrangement else {
+            return
+        }
+        arrangementTask = Task {
+            await waitUntilUserIsIdle()
+            await cacheItems()
+            if !Task.isCancelled, needsArrangement {
+                do {
+                    try await arrange()
+                } catch {
+                    logger.error("Error arranging items: \(error.localizedDescription, privacy: .public)")
+                }
+            }
+            if !Task.isCancelled {
+                arrangementTask = nil
+            }
+        }
+    }
+
+    /// Moves the items to their sections, then puts the dividers between them.
+    ///
+    /// All items are shown while this happens, as hidden ones can't be moved.
+    ///
+    /// - Parameters:
+    ///   - item: An item to move to a specific position first.
+    ///   - destination: The position to move the item to.
+    private func arrange(placing item: MenuBarItem? = nil, at destination: MoveDestination? = nil) async throws {
+        while isArranging {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        logger.debug("Arranging items")
+        isArranging = true
+        updateVisibility()
+        defer {
+            logger.debug("Finished arranging items")
+            isArranging = false
+            lastVisibilityChange = .now
+            updateVisibility()
+            rebuildCache()
+            updateIssue()
+        }
+
+        let start = ContinuousClock.now
+        await waitUntilSettled()
+        if !overflowingTags.isEmpty, await openArrow() {
+            // There is hardly another opportunity to take their picture.
+            await appState?.imageCache.updateCache(whileRearranging: true)
+        }
+        var items = drawnItems
+
+        // The position within a section is a bonus, so sort the items even if
+        // this fails.
+        var placementError: (any Error)?
+        if let item, let destination {
+            do {
+                try await move(item, to: reachable(destination, among: items))
+                items = drawnItems
+            } catch {
+                placementError = error
+                logger.error("Error placing item: \(error.localizedDescription, privacy: .public)")
+            }
+        }
+
+        // The user may have interrupted a drag, so check the result.
+        var sortingError: (any Error)?
+        for _ in 0..<3 {
+            let moves = Arrangement.moves(
+                sorting: items.map { ($0.tag, rank(of: $0)) },
+                pinned: Set(items.filter { !$0.isMovable }.map(\.tag))
+            )
+            sortingError = nil
+            if moves.isEmpty {
+                break
+            }
+            for move in moves {
+                logger.debug("Moving \(move.id.description, privacy: .public) \(String(describing: move.destination), privacy: .public)")
+                do {
+                    try await perform(move)
+                } catch {
+                    sortingError = error
+                }
+            }
+            await cacheItems()
+            items = drawnItems
+        }
+
+        let previousSection = item.flatMap { arrangedSections[$0.tag] }
+        // Includes items that are nowhere to be found, such as those that the
+        // user turned off in System Settings.
+        attempts.formUnion((items + itemCache.managedItems).map(attempt))
+        await placeDividers(among: items, wereItemsMoved: (lastMove ?? start) > start)
+        await closeArrow()
+
+        if let sortingError {
+            throw sortingError
+        }
+        if let item, let placementError, previousSection == arrangedSections[item.tag] {
+            throw placementError // The user only wanted to change the order.
+        }
+    }
+
+    /// Nothing can be moved to the right of the clock and Control Center, so
+    /// this returns the closest position that is possible.
+    private func reachable(_ destination: MoveDestination, among items: [MenuBarItem]) -> MoveDestination {
+        guard
+            let limit = items.firstIndex(where: { !$0.isMovable }),
+            let target = items.firstIndex(matching: destination.targetItem.tag),
+            target >= limit
+        else {
+            return destination
+        }
+        return .leftOfItem(items[limit])
+    }
+
+    /// The items that are currently drawn, from left to right.
+    private var drawnItems: [MenuBarItem] {
+        itemCache.managedItems
+            .filter { $0.isOnScreen && $0.ownerPID != 0 }
+            .sorted { $0.bounds.minX < $1.bounds.minX }
+    }
+
+    /// Opens the arrow that macOS adds if there isn't enough space, so that
+    /// every item is visible.
+    private func openArrow() async -> Bool {
+        for _ in 0..<2 {
+            guard let arrowFrame else {
+                return false
+            }
+            logger.debug("Showing the items that don't fit")
+            hasOpenedArrow = true
+            await click(at: arrowFrame.center)
+            await waitUntil { self.overflowingTags.isEmpty }
+            if overflowingTags.isEmpty {
+                await waitUntilSettled()
+                return true
+            }
+        }
+        logger.error("Couldn't show the items that don't fit")
+        return false
+    }
+
+    /// Closes the arrow if the app opened it.
+    private func closeArrow() async {
+        guard hasOpenedArrow else {
+            return
+        }
+        hasOpenedArrow = false
+        await cacheItems()
+        if overflowingTags.isEmpty, let arrowFrame {
+            await click(at: arrowFrame.center)
+        }
+    }
+
+    /// Clicks without mistaking it for a click of the user.
+    private func click(at point: CGPoint, button: CGMouseButton = .left) async {
+        appState?.hidEventManager.stopAll()
+        await MenuBarItemDrag.click(at: point, button: button)
+        appState?.hidEventManager.startAll()
+    }
+
+    /// Waits until the cache fulfills a condition, for a limited time.
+    private func waitUntil(_ condition: @escaping () -> Bool) async {
+        let deadline = ContinuousClock.now + .seconds(1.5)
+        while ContinuousClock.now < deadline {
+            await cacheItems()
+            if condition() {
+                return
+            }
+            try? await Task.sleep(for: .milliseconds(50))
+        }
+    }
+
+    /// Items with a higher rank have to be further to the right.
+    private func rank(of item: MenuBarItem) -> Int {
+        switch intendedSection(of: item) {
+        case .alwaysHidden: 0
+        case .hidden: 1
+        case nil: 2
+        }
+    }
+
+    private func perform(_ move: Arrangement.Move<MenuBarItemTag>) async throws {
+        let items = itemCache.managedItems
+        let (targetTag, isBefore) = switch move.destination {
+        case .before(let tag): (tag, true)
+        case .after(let tag): (tag, false)
+        }
+        guard let item = items.first(matching: move.id), let target = items.first(matching: targetTag) else {
+            return
+        }
+        try await self.move(item, to: isBefore ? .leftOfItem(target) : .rightOfItem(target))
+    }
+
+    private func placeDividers(among items: [MenuBarItem], wereItemsMoved: Bool) async {
+        var sections = [MenuBarItemTag: HiddenSection?]()
+        var start = 0
+        unplaceableItems = nil
+        for section in [HiddenSection.alwaysHidden, .hidden] {
+            guard let divider = dividers[section] else {
+                continue
+            }
+            let highestRank = section == .alwaysHidden ? 0 : 1
+            // Anything that couldn't be moved is on the wrong side.
+            let end = items.prefix { rank(of: $0) <= highestRank }.count
+            guard end > start else {
+                continue
+            }
+            if await place(divider, after: end, of: items, wereItemsMoved: wereItemsMoved) {
+                for item in items[start..<end] {
+                    sections[item.tag] = section
+                }
+            } else {
+                logger.error("Couldn't place the divider of the \(section.rawValue, privacy: .public) section")
+                divider.invalidatePosition()
+                unplaceableItems = Set(itemCache.managedItems.map(attempt))
+            }
+            start = end
+        }
+        for item in items where sections[item.tag] == nil {
+            sections[item.tag] = .some(nil)
+        }
+        // Keep what is known about items that are missing for now.
+        arrangedSections.merge(sections) { $1 }
+    }
+
+    /// Finds the position for a divider that has the given number of items to
+    /// the left of it.
+    private func place(
+        _ divider: SectionDivider,
+        after count: Int,
+        of items: [MenuBarItem],
+        wereItemsMoved: Bool
+    ) async -> Bool {
+        // Whenever an item is dropped, macOS sorts the items by their distance
+        // to the clock. Other than that, they keep their positions, so the
+        // divider is usually close to where it was.
+        let expected = zip(items[count...], items[count...].dropFirst()).reduce(items[count - 1].bounds.width / 2) { distance, pair in
+            // Leave out the notch if there are items on both sides of it.
+            distance + min(pair.1.bounds.minX - pair.0.bounds.minX, pair.0.bounds.width + 20)
+        }
+        var position = wereItemsMoved ? expected : divider.position ?? expected
+        var lowerBound: CGFloat?
+        var upperBound: CGFloat?
+        var step: CGFloat = 20 // About half the width of an item.
+
+        defer {
+            divider.setState(.inactive)
+        }
+        for _ in 0..<20 {
+            divider.showMarker(at: position)
+            var current = await itemCount(leftOf: divider, among: items.count)
+            if current == nil {
+                // Perhaps there isn't enough space for the marker.
+                await cacheItems()
+                if await openArrow() {
+                    current = await itemCount(leftOf: divider, among: items.count)
+                }
+            }
+            guard let current else {
+                logger.debug("The marker of the \(divider.name, privacy: .public) divider isn't visible at \(position)")
+                return false
+            }
+            logger.debug("\(divider.name, privacy: .public) divider at \(position): \(current) items, should be \(count)")
+            if current == count {
+                return true
+            }
+            if current > count {
+                lowerBound = position // Too far to the right.
+            } else {
+                upperBound = position
+            }
+            if let lowerBound, let upperBound {
+                position = (lowerBound + upperBound) / 2
+            } else {
+                // It's usually close to where it was.
+                position = max(0, position + (current > count ? step : -step))
+                step *= 2
+            }
+        }
+        return false
+    }
+
+    /// Returns the number of items to the left of a divider's marker once the
+    /// menu bar has settled, or `nil` if the marker isn't visible.
+    private func itemCount(leftOf divider: SectionDivider, among expectedCount: Int) async -> Int? {
+        var previous: CGFloat?
+        var overflowCount = 0
+        for _ in 0..<25 {
+            try? await Task.sleep(for: .milliseconds(40))
+            let (marker, items, isOverflowing) = await MenuBarReader.readMarker(divider.markerIdentifier, on: itemCache.displayID)
+            if let marker, marker == previous, items.count == expectedCount {
+                return items.count { $0 < marker }
+            }
+            previous = marker
+            overflowCount = isOverflowing ? overflowCount + 1 : 0
+            if overflowCount == 5 {
+                return nil // There's no point in waiting any longer.
+            }
+        }
+        return nil
+    }
+
+    /// Waits until the items have stopped moving, then updates the cache.
+    private func waitUntilSettled() async {
+        try? await Task.sleep(for: .milliseconds(150))
+        var previous = await MenuBarReader.drawnPositions(on: itemCache.displayID)
+        for _ in 0..<15 {
+            try? await Task.sleep(for: .milliseconds(100))
+            let current = await MenuBarReader.drawnPositions(on: itemCache.displayID)
+            if current == previous {
+                break
+            }
+            previous = current
+        }
+        await cacheItems()
+    }
+
+    /// Waits until it's unlikely that moving the mouse interrupts the user.
+    private func waitUntilUserIsIdle() async {
+        guard let anyInput = CGEventType(rawValue: ~0) else {
+            return
+        }
+        while !Task.isCancelled {
+            let idleTime = CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: anyInput)
+            let isMenuOpen = WindowInfo.createWindows(option: .onScreen).contains { $0.layer == kCGPopUpMenuWindowLevel }
+            if idleTime > 0.8, !isMenuOpen, !MouseHelpers.isButtonPressed() {
+                return
+            }
+            try? await Task.sleep(for: .milliseconds(200))
+        }
+    }
+}
+
 // MARK: - Activating Items
 
 extension MenuBarItemManager {
     /// Clicks an item. If it's hidden, it is shown first, and hidden again later.
     func activate(_ item: MenuBarItem, with button: CGMouseButton = .left) async {
+        // macOS shows a hidden item by itself for as long as its menu is open.
+        if
+            button == .left,
+            let current = current(item), !current.isOnScreen, current.unit?.isPinned != true,
+            let element = elements[item.tag],
+            await Task.detached(operation: { element.actions.contains(kAXPressAction) && element.perform(kAXPressAction) }).value
+        {
+            return
+        }
         if let unit = item.unit, current(item)?.isOnScreen != true {
             temporarilyShown.insert(unit)
             updateVisibility()
+        }
+        if await !waitUntilDrawn(item), overflowingTags.contains(item.tag) {
+            _ = await openArrow()
         }
         guard await waitUntilDrawn(item) else {
             logger.error("\(item.description, privacy: .public) didn't appear in time")
@@ -459,7 +1004,7 @@ extension MenuBarItemManager {
     /// show everything until Notification Center is closed again.
     func handleClockClick(at point: CGPoint) {
         guard
-            !isSuspended,
+            !isSuspended, !isArranging,
             visibility.currentPlan != nil,
             let clock = itemCache.managedItems.first(where: { $0.unit == .system(.clock) }),
             clock.isOnScreen, clock.bounds.contains(point),
@@ -515,6 +1060,9 @@ extension MenuBarItemManager {
             if current(item)?.isOnScreen == true {
                 return true
             }
+            if overflowingTags.contains(item.tag) {
+                return false
+            }
             try? await Task.sleep(for: .milliseconds(50))
         }
         return false
@@ -532,7 +1080,7 @@ extension MenuBarItemManager {
             return
         }
         // Few apps offer a "show menu" action, so fall back to a real click.
-        MenuBarItemDrag.click(at: item.bounds.center, button: button)
+        await click(at: item.bounds.center, button: button)
     }
 
     /// Hides temporarily shown items again after the delay set by the user.
@@ -552,6 +1100,9 @@ extension MenuBarItemManager {
                 return
             }
             temporarilyShown.removeAll()
+            if !isArranging {
+                await closeArrow()
+            }
             updateVisibility()
         }
     }
@@ -560,7 +1111,7 @@ extension MenuBarItemManager {
     /// has a menu or popover open.
     private func hasOpenMenu(_ units: Set<HideUnit>) -> Bool {
         let bundleIDs = units.compactMap { unit in
-            if case .app(let bundleID) = unit { bundleID } else { nil }
+            if case .app(let bundleID) = unit.appUnit { bundleID } else { nil }
         }
         let pids = Set(bundleIDs.flatMap {
             NSRunningApplication.runningApplications(withBundleIdentifier: $0).map(\.processIdentifier)

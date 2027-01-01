@@ -327,8 +327,7 @@ struct GeneralSettingsPane: View {
             do {
                 try await appState.spacingManager.applyOffset(appState: appState)
             } catch {
-                let alert = NSAlert(error: error)
-                alert.runModal()
+                NSAlert(error: error).present(in: NSApp.keyWindow)
             }
             isApplyingItemSpacingOffset = false
         }

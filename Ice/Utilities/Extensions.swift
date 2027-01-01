@@ -424,6 +424,24 @@ extension EdgeInsets {
     }
 }
 
+// MARK: - NSAlert
+
+extension NSAlert {
+    /// Presents the alert without blocking tasks on the main actor, which is
+    /// what `runModal()` does when it's called from one.
+    func present(in window: NSWindow?) {
+        if let window {
+            beginSheetModal(for: window)
+        } else {
+            RunLoop.main.perform {
+                MainActor.assumeIsolated {
+                    _ = self.runModal()
+                }
+            }
+        }
+    }
+}
+
 // MARK: - NSApplication
 
 extension NSApplication {

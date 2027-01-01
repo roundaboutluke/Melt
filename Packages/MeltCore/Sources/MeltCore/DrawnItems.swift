@@ -17,9 +17,9 @@ public enum DrawnItems {
     ///   - reported: The frames the app reports for its items.
     ///   - drawn: The frames that macOS draws for that same app.
     public static func match(reported: [CGRect], drawn: [CGRect]) -> [CGRect?] {
-        // The common case. All of an app's items are hidden and shown together,
-        // so equal counts means they correspond in order, even if the reported
-        // frames are out of date.
+        // The common case. Equal counts mean that all of the app's items are
+        // drawn, so they correspond in order, even if the reported frames are
+        // out of date.
         if reported.count == drawn.count {
             let reportedOrder = reported.indices.sorted { reported[$0].minX < reported[$1].minX }
             let drawnSorted = drawn.sorted { $0.minX < $1.minX }

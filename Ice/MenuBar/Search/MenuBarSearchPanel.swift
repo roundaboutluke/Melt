@@ -133,9 +133,24 @@ final class MenuBarSearchPanel: NSPanel {
 
             cascadeTopLeft(from: topLeft)
             makeKeyAndOrderFront(nil)
+            focusSearchField(in: hostingView)
 
             mouseDownMonitor.start()
             keyDownMonitor.start()
+        }
+    }
+
+    /// Lets the user type right away.
+    ///
+    /// SwiftUI ignores changes to the focus until the panel is the key window,
+    /// and doesn't make up for it later.
+    private func focusSearchField(in view: NSView) {
+        func textField(in view: NSView) -> NSTextField? {
+            view as? NSTextField ?? view.subviews.lazy.compactMap(textField).first
+        }
+        view.layoutSubtreeIfNeeded()
+        if let textField = textField(in: view) {
+            makeFirstResponder(textField)
         }
     }
 
@@ -191,7 +206,6 @@ private struct MenuBarSearchContentView: View {
 
     @EnvironmentObject var itemManager: MenuBarItemManager
     @EnvironmentObject var model: MenuBarSearchModel
-    @FocusState private var searchFieldIsFocused: Bool
 
     let closePanel: () -> Void
 
@@ -215,9 +229,6 @@ private struct MenuBarSearchContentView: View {
         }
         .frame(width: 600, height: 400)
         .fixedSize()
-        .task {
-            searchFieldIsFocused = true
-        }
         .onChange(of: model.searchText, initial: true) {
             updateDisplayedItems()
             selectFirstDisplayedItem()
@@ -243,7 +254,6 @@ private struct MenuBarSearchContentView: View {
             .multilineTextAlignment(.leading)
             .font(.system(size: 18))
             .padding(15)
-            .focused($searchFieldIsFocused)
 
             Divider()
         }

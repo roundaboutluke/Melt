@@ -34,11 +34,15 @@ enum MenuBarItemDrag {
     }
 
     /// Clicks at a point, then puts the cursor back.
-    static func click(at point: CGPoint, button: CGMouseButton) {
+    static func click(at point: CGPoint, button: CGMouseButton) async {
+        await waitUntilMouseIsFree()
         let original = MouseHelpers.locationCoreGraphics
         MouseHelpers.hideCursor()
         post(button == .left ? .leftMouseDown : .rightMouseDown, at: point, button: button)
+        try? await Task.sleep(for: .milliseconds(20))
         post(button == .left ? .leftMouseUp : .rightMouseUp, at: point, button: button)
+        // The click ends up at the cursor's position if it's moved too early.
+        try? await Task.sleep(for: .milliseconds(50))
         if let original {
             MouseHelpers.warpCursor(to: original)
         }

@@ -21,10 +21,10 @@ struct MenuBarItem: Hashable, CustomStringConvertible {
     let bounds: CGRect
 
     /// A Boolean value that indicates whether macOS is drawing the item.
-    let isOnScreen: Bool
+    var isOnScreen: Bool
 
-    /// What has to be hidden to hide this item, or `nil` if macOS has no way
-    /// to hide it.
+    /// What identifies this item in a layout, or `nil` if it always stays
+    /// visible.
     let unit: HideUnit?
 
     /// A name associated with the item, suited for display.

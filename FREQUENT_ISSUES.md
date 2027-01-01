@@ -9,7 +9,7 @@
 
 ## Melt's icon disappears
 
-Make sure that Melt is in the Applications folder. Otherwise, macOS hides its icon along with the other items.
+If you hide the clock or Control Center, make sure that Melt is in the Applications folder. Otherwise, macOS hides its icon along with them.
 
 To get to the settings without the icon, open Melt again, or run `open melt://settings` in Terminal.
 
@@ -28,7 +28,7 @@ Open Melt and grant the permissions again. [`Config/Signing.xcconfig`](Config/Si
 
 Pictures need the optional Screen Recording permission, which you can grant in Melt's settings, under `Advanced`. If it's turned on in `System Settings`, but Melt says otherwise, see [above](#melt-asks-for-permissions-that-are-already-granted).
 
-Melt can only take a picture of an item while it's visible. If a hidden item has no picture, for example because its app was opened after Melt, turn off the Melt Bar and show your hidden items for a few seconds.
+Melt can only take a picture of an item while it's visible. If a hidden item has no picture, turn off the Melt Bar and show your hidden items for a few seconds. Melt keeps the picture from then on.
 
 ## Nothing gets hidden
 
@@ -36,7 +36,9 @@ Look for a warning in Melt's settings, under `Menu Bar Layout`. Make sure that n
 
 ## An item can't be hidden or moved
 
-macOS decides which items can be hidden, and doesn't allow some of its own to be moved. If the layout editor doesn't accept an item, Melt can't change it.
+macOS doesn't allow the clock and Control Center to be moved. Other items can't be moved if their app prevents it, or if it's busy.
+
+Melt moves an item by dragging it, so it may fail if you use the mouse at the same time. Try again, or hold ⌘ Command and drag the item yourself. Hidden items have to be to the left of the visible ones, and always-hidden items to the left of those.
 
 ## Changing the spacing didn't affect an app
 

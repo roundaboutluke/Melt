@@ -61,7 +61,7 @@ struct MenuBarLayoutSettingsPane: View {
             VStack(spacing: 3) {
                 Text("Drag to arrange your menu bar items into different sections.")
                     .font(.title3.bold())
-                Text("macOS hides all items of an app together.")
+                Text("Melt moves items in the menu bar to match, so they may move around for a moment.")
                     .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(.secondary)
             }
@@ -151,11 +151,13 @@ extension MenuBarItemManager.Issue {
     var message: LocalizedStringKey {
         switch self {
         case .unsupported:
-            "This version of macOS doesn't support hiding menu bar items. Check for an update of Melt."
+            "This version of macOS doesn't support hiding the clock or Control Center."
         case .rejected:
-            "macOS refused to hide menu bar items. Try logging out and back in."
+            "macOS refused to hide the clock or Control Center. Try logging out and back in."
         case .notInApplications:
-            "Move Melt to the Applications folder. Otherwise, its own icon disappears whenever it hides other items."
+            "Move Melt to the Applications folder. Otherwise, its own icon disappears along with the clock or Control Center."
+        case .notArranged:
+            "Some items couldn't be moved to their section. Try holding ⌘ Command and dragging them in the menu bar."
         }
     }
 }

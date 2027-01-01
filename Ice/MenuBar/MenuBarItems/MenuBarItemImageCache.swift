@@ -9,8 +9,8 @@ import Combine
 /// Cache for menu bar item images.
 ///
 /// Pictures of items require screen recording permissions, and can only be
-/// taken while an item is visible. Items without a picture are represented by
-/// the icon of their app instead.
+/// taken while an item is visible. Pictures of hidden items are kept between
+/// launches. Items without a picture are represented by the icon of their app.
 @MainActor
 final class MenuBarItemImageCache: ObservableObject {
     /// A picture of a menu bar item.
@@ -33,6 +33,12 @@ final class MenuBarItemImageCache: ObservableObject {
     /// The pictures, keyed by the tags of their items.
     @Published private(set) var images = [MenuBarItemTag: CapturedImage]()
 
+    /// The items whose pictures were taken since the app was launched.
+    private var capturedTags = Set<MenuBarItemTag>()
+
+    /// The pictures that were last saved.
+    private var savedImages = [MenuBarItemTag: CapturedImage]()
+
     /// The shared app state.
     private weak var appState: AppState?
 
@@ -42,6 +48,19 @@ final class MenuBarItemImageCache: ObservableObject {
     /// Sets up the cache.
     func performSetup(with appState: AppState) {
         self.appState = appState
+
+        if ScreenCapture.cachedCheckPermissions() {
+            images = PictureStore.load()
+            savedImages = images
+        }
+
+        $images.replace(with: ())
+            .merge(with: appState.itemManager.$itemCache.replace(with: ()))
+            .debounce(for: 2, scheduler: DispatchQueue.main)
+            .sink { [weak self] in
+                self?.savePictures()
+            }
+            .store(in: &cancellables)
 
         appState.itemManager.$itemCache
             .removeDuplicates()
@@ -64,12 +83,30 @@ final class MenuBarItemImageCache: ObservableObject {
         images[item.tag]?.nsImage ?? item.fallbackImage
     }
 
+    private func savePictures() {
+        guard let cache = appState?.itemManager.itemCache else {
+            return
+        }
+        let tags = (cache[.hidden] + cache[.alwaysHidden]).map(\.tag)
+        let pictures = images.filter { tags.contains($0.key) && savedImages[$0.key] != $0.value }
+        guard !pictures.isEmpty else {
+            return
+        }
+        savedImages.merge(pictures) { $1 }
+        Task {
+            await PictureStore.save(pictures)
+        }
+    }
+
     /// Takes pictures of the items that need one.
-    func updateCache() async {
+    ///
+    /// - Parameter isForced: Take pictures even though items may move. Only
+    ///   use this if they don't for now.
+    func updateCache(whileRearranging isForced: Bool = false) async {
         guard
             let appState,
             ScreenCapture.cachedCheckPermissions(),
-            !appState.itemManager.isRearranging,
+            isForced || !appState.itemManager.isRearranging,
             let displayID = appState.itemManager.itemCache.displayID,
             let screen = NSScreen.screens.first(where: { $0.displayID == displayID })
         else {
@@ -82,7 +119,7 @@ final class MenuBarItemImageCache: ObservableObject {
         // Once an item is hidden it's too late to take its picture, so make
         // sure that there is one, even if it's not needed right now.
         let items = visibleItems.filter { item in
-            (isInterfaceVisible || images[item.tag] == nil) &&
+            (isInterfaceVisible || !capturedTags.contains(item.tag)) &&
             // These have an open menu, so they're highlighted.
             !appState.itemManager.isTemporarilyShown(item)
         }
@@ -105,7 +142,7 @@ final class MenuBarItemImageCache: ObservableObject {
         }
 
         let unchangedPositions = await MenuBarReader.drawnPositions(on: displayID).intersection(positions)
-        guard !appState.itemManager.isRearranging else {
+        guard isForced || !appState.itemManager.isRearranging else {
             return
         }
 
@@ -122,6 +159,7 @@ final class MenuBarItemImageCache: ObservableObject {
             )
             if let image = capture.cropping(to: cropRect), !image.isTransparent() {
                 newImages[item.tag] = CapturedImage(cgImage: image, scale: scale)
+                capturedTags.insert(item.tag)
             }
         }
         if images != newImages {

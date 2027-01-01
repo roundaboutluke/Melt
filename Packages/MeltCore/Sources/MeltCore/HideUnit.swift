@@ -5,16 +5,29 @@
 
 import Foundation
 
-/// The smallest thing macOS 27 can hide.
-///
-/// The menu bar is drawn by a single system process, and the only hiding
-/// mechanism available to other apps works on whole apps, plus a fixed set of
-/// Apple items. An app that publishes three items is therefore *one* unit.
+/// Something that can be assigned to a section.
 public enum HideUnit: Hashable, Sendable {
     /// Every menu bar item published by the app with this bundle identifier.
     case app(String)
+    /// One of several items published by the same app.
+    case item(bundleID: String, title: String)
     /// One of Apple's individually controllable items.
     case system(SystemItem)
+
+    /// The unit for all items of the app that this item belongs to.
+    public var appUnit: HideUnit? {
+        switch self {
+        case .app: self
+        case .item(let bundleID, _): .app(bundleID)
+        case .system: nil
+        }
+    }
+
+    /// A Boolean value that indicates whether macOS doesn't allow the item to
+    /// be moved, which means that it can't be hidden by a divider.
+    public var isPinned: Bool {
+        if case .system(let item) = self { item.isPinned } else { false }
+    }
 }
 
 // MARK: - SystemItem
@@ -113,6 +126,7 @@ extension HideUnit: Codable, CustomStringConvertible {
     public var description: String {
         switch self {
         case .app(let bundleID): "app:\(bundleID)"
+        case .item(let bundleID, let title): "item:\(bundleID):\(title)"
         case .system(let item): "system:\(item)"
         }
     }
@@ -125,6 +139,12 @@ extension HideUnit: Codable, CustomStringConvertible {
         switch parts[0] {
         case "app":
             self = .app(parts[1])
+        case "item":
+            let parts = parts[1].split(separator: ":", maxSplits: 1).map(String.init)
+            guard parts.count == 2 else {
+                return nil
+            }
+            self = .item(bundleID: parts[0], title: parts[1])
         case "system":
             guard let item = SystemItem.allCases.first(where: { "\($0)" == parts[1] }) else {
                 return nil

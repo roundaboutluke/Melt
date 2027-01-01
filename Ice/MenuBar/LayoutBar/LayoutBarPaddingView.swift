@@ -93,8 +93,7 @@ final class LayoutBarPaddingView: NSView {
                 try await appState.itemManager.assign(item, to: container.section, at: destination)
             } catch {
                 Logger.default.error("Error moving menu bar item: \(error, privacy: .public)")
-                let alert = NSAlert(error: error)
-                alert.runModal()
+                NSAlert(error: error).present(in: window)
             }
             container.finishDrag()
         }

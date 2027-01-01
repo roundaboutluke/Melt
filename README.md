@@ -12,7 +12,7 @@ It is maintained by [@roundaboutluke](https://github.com/roundaboutluke), and is
 
 ## Features
 
-- Hidden and always-hidden sections, arranged by drag and drop
+- Hidden and always-hidden sections, arranged by drag and drop, for each item separately
 - Show hidden items by clicking the icon, or by clicking, hovering, or scrolling in the menu bar
 - Melt Bar: show hidden items below the menu bar, for example because of the notch
 - Search for items and click them with the keyboard
@@ -26,7 +26,7 @@ It is maintained by [@roundaboutluke](https://github.com/roundaboutluke), and is
 
 ## Install
 
-There is no download yet, so [build it yourself](#build). Then move Melt to the **Applications** folder. This is not optional: if Melt runs from anywhere else, macOS hides its icon together with the other items.
+There is no download yet, so [build it yourself](#build). Then move Melt to the **Applications** folder.
 
 If you used Ice 0.11.13 or later, Melt takes over your settings the first time it runs. You need to sort your items into sections again.
 
@@ -41,13 +41,12 @@ Quit Ice, Bartender, and similar apps, as only one of them can control the menu 
 
 ## Limitations
 
-Melt hides items using a private part of macOS, as there is no public way to do it. It works by telling macOS which items may be shown. This has consequences that Melt can't change:
-
-- **All items of an app are hidden together.**
-- **While anything is hidden, macOS also hides some indicators of its own.** According to other projects that use the same mechanism, this includes Focus, AirDrop, Now Playing, Live Activities, and the **camera indicator**. If you rely on that indicator, don't hide any items.
-- **Notification Center** doesn't open from the clock while items are hidden. Melt works around it by showing all items for as long as Notification Center is open.
+- **Melt moves items to hide them.** When you change your layout, or a new item shows up in the wrong place, all items are shown for a few seconds while Melt drags them to their section. It waits until you aren't using the mouse or keyboard. The same happens when a trigger shows a hidden item.
+- **The clock and Control Center can't be moved**, so hiding them takes a private part of macOS that has side effects. For as long as they're hidden, macOS also hides some indicators of its own. According to other projects that use the same mechanism, this includes Focus, AirDrop, Now Playing, Live Activities, and the **camera indicator**. Apps outside the Applications folder may lose their items. None of this applies if you leave both visible.
+- Apps can prevent their items from being moved. Melt tells you if that happens.
 - A macOS update can break hiding at any time. If it does, or if Melt quits or crashes, all items are shown.
-- Apps outside the Applications folder may lose their items while others are hidden.
+
+Melt has mostly been tested on a MacBook with a notch, without other displays.
 
 ## Automation
 
@@ -76,6 +75,8 @@ macOS ties permissions to the signature of an app. By default, Melt is signed fo
 
 ### How it works
 
+macOS fills the menu bar from right to left, and leaves out everything to the left of an item that doesn't fit. So Melt sorts your items by section, and places blank items between the sections that are too wide to fit. This only takes public API. [`SectionDivider.swift`](Ice/MenuBar/Engine/SectionDivider.swift) and [`DividerMetrics.swift`](Packages/MeltCore/Sources/MeltCore/DividerMetrics.swift) have the details.
+
 | Part | Location |
 | --- | --- |
 | Rules for layouts, profiles, and triggers, without any UI | [`Packages/MeltCore`](Packages/MeltCore) |
@@ -93,7 +94,7 @@ Melt includes [Sparkle](https://sparkle-project.org), but updates are off until 
 
 - [@roundaboutluke](https://github.com/roundaboutluke), who maintains Melt
 - [Ice](https://github.com/jordanbaird/Ice) by Jordan Baird, which Melt is based on
-- [Thaw](https://github.com/thaw-app/Thaw) and [Floe](https://github.com/ovidijusr/floe), whose work on macOS 27 showed how items can be hidden
+- [Thaw](https://github.com/thaw-app/Thaw) and [Floe](https://github.com/ovidijusr/floe), whose work on macOS 27 showed how the clock and Control Center can be hidden
 
 ## License
 

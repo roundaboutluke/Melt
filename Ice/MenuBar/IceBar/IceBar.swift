@@ -38,6 +38,9 @@ final class IceBarPanel: NSPanel {
         self.animationBehavior = .none
         self.backgroundColor = .clear
         self.hasShadow = false
+        // Without this, macOS decides by the transparency of the window, and
+        // macOS 27 lets every click through, no matter what has been drawn.
+        self.ignoresMouseEvents = false
         self.level = .mainMenu + 1
         self.collectionBehavior = [.fullScreenAuxiliary, .ignoresCycle, .moveToActiveSpace]
     }

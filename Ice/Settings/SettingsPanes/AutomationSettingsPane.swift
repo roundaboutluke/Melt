@@ -253,6 +253,8 @@ private struct TriggerRow: View {
         switch unit {
         case .system(let item): item.displayName
         case .app(let bundleID): appName(for: bundleID)
+        case .item(let bundleID, _):
+            items.first { $0.unit == unit }?.displayName ?? appName(for: bundleID)
         }
     }
 }

@@ -9,11 +9,12 @@ NS_ASSUME_NONNULL_BEGIN
 
 /// Limits which items macOS draws in the menu bar.
 ///
-/// macOS 27 draws the whole menu bar in one window that belongs to
-/// MenuBarAgent, so items can no longer be moved out of sight individually.
-/// What remains is the mechanism macOS uses itself to lock down the menu bar
-/// during exams: `MBAssessmentModeAssertion`, in the private MenuBarClientCore
-/// framework. It takes a list of what is *allowed*, and hides everything else.
+/// Items are normally hidden by a `SectionDivider`, which has to be to the
+/// right of them. That isn't possible for the clock and Control Center, as
+/// macOS doesn't allow them to be moved. They take the mechanism macOS uses
+/// itself to lock down the menu bar during exams: `MBAssessmentModeAssertion`,
+/// in the private MenuBarClientCore framework. It takes a list of what is
+/// *allowed*, and hides everything else, including some indicators of macOS.
 ///
 /// The restriction is tied to this process. If the app quits or crashes, macOS
 /// drops it and every item comes back, so nothing can end up lost.
