@@ -52,7 +52,7 @@ macOS protects the two files, which hold its own settings for the menu bar. Choo
 
 - **The clock and Control Center can't be turned off**, so hiding them takes a private part of macOS that has side effects. For as long as they're hidden, macOS also hides some indicators of its own. According to other projects that use the same mechanism, this includes Focus, AirDrop, Now Playing, Live Activities, and the **camera indicator**. Apps outside the Applications folder may lose their items. None of this applies if you leave both visible.
 - Hidden items come back where they were, so they aren't always next to each other.
-- macOS can only turn off all items of an app at once. To hide just some of them, Melt puts them at the left end of the menu bar, so they don't stay where they were.
+- macOS can only turn off all items of an app at once. To hide just some of them, Melt puts them at the left end of the menu bar, so they don't stay where they were. The same goes for Weather, as macOS would take about a second to show it again otherwise.
 - Hidden items are turned off in `System Settings` › `Menu Bar` as well. Melt turns them back on when it quits. If it crashes, they stay off until you open Melt again, or turn them on yourself.
 - macOS doesn't document how it stores these settings, so an update can break hiding at any time.
 

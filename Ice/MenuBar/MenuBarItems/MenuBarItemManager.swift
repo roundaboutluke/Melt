@@ -25,7 +25,8 @@ final class MenuBarItemManager: ObservableObject {
     /// Turns items off and on.
     private let switches = MenuBarSwitches()
 
-    /// Hides items whose app has others that stay visible.
+    /// Hides items whose app has others that stay visible, and those that
+    /// would take long to appear again.
     private let divider = ItemDivider()
 
     /// The units that are hidden by the divider.
@@ -76,6 +77,9 @@ final class MenuBarItemManager: ObservableObject {
 
     /// The current read. Later requests wait for it, then start another one.
     private var cacheTask: Task<Void, Never>?
+
+    /// Waits until macOS has added the divider.
+    private var dividerTask: Task<Void, Never>?
 
     private var lastVisibilityChange: ContinuousClock.Instant?
     private var cancellables = Set<AnyCancellable>()
@@ -254,16 +258,29 @@ final class MenuBarItemManager: ObservableObject {
     }
 
     /// Hides and shows items to match the current state.
-    private func updateVisibility() {
+    private func updateVisibility(hasAddedDivider: Bool = false) {
         guard let appState else {
             return
         }
         let units = unitsToConceal(for: appState)
+        guard dividerTask == nil else {
+            return // It's going to call this again.
+        }
+        if divider.position == nil, updateDivider(for: units) {
+            // Let macOS add the divider first. The items it hides would otherwise
+            // move into the space of the others before they disappear.
+            lastVisibilityChange = .now
+            dividerTask = Task {
+                try? await Task.sleep(for: .milliseconds(50))
+                dividerTask = nil
+                updateVisibility(hasAddedDivider: true)
+            }
+            return
+        }
         var isChanged = switches.hide(
             apps: appsToHide(for: units),
-            preferences: Set(units.compactMap(PreferenceSwitch.init))
-        )
-
+            preferences: Set(units.filter { !isSeparable($0) || relocatedUnits.contains($0) }.compactMap(PreferenceSwitch.init))
+        ) || hasAddedDivider
         if updateDivider(for: units) {
             isChanged = true
         }
@@ -295,7 +312,18 @@ final class MenuBarItemManager: ObservableObject {
         updateIssue()
     }
 
-    /// Hides the items that aren't hidden along with the rest of their app.
+    /// Returns a Boolean value that indicates whether an item that could be
+    /// turned off is hidden by the divider instead.
+    ///
+    /// Turning off an item that has a process of its own means to stop that
+    /// process. Showing the item again would take about a second.
+    private func isSeparable(_ unit: HideUnit) -> Bool {
+        PreferenceSwitch(unit: unit)?.agent != nil &&
+            ProtectedFile.positions.isAccessible &&
+            !PositionStore.load().keys(for: unit).isEmpty
+    }
+
+    /// Hides the items that aren't turned off.
     private func updateDivider(for units: Set<HideUnit>) -> Bool {
         let items = itemCache.managedItems.filter { item in
             guard let unit = item.unit, unit != unit.appUnit, PreferenceSwitch(unit: unit) == nil else {
@@ -303,15 +331,25 @@ final class MenuBarItemManager: ObservableObject {
             }
             return units.contains(unit) && !unit.isPinned && !switches.isHidden(unit)
         }
+        // Don't wait for the items of these to appear, or they'd be visible
+        // for a moment.
+        let agents = units.filter { unit in
+            guard let agent = PreferenceSwitch(unit: unit)?.agent, isSeparable(unit), !relocatedUnits.contains(unit) else {
+                return false
+            }
+            return !NSRunningApplication.runningApplications(withBundleIdentifier: agent.bundleID).isEmpty
+        }
         separatedUnits = []
-        guard !items.isEmpty, ProtectedFile.positions.isAccessible else {
+        guard !items.isEmpty || !agents.isEmpty, ProtectedFile.positions.isAccessible else {
             return divider.setPosition(nil)
         }
 
         let positions = PositionStore.load()
-        let keys = items.map { positionKeys(of: $0, in: positions) }
+        let keys = items.map { positionKeys(of: $0, in: positions) } + agents.map(positions.keys)
         if !keys.contains([]), let position = positions.position(separating: Set(keys.joined())) {
-            separatedUnits = Set(items.compactMap(\.unit))
+            separatedUnits = agents.union(items.compactMap(\.unit))
+            // If another item ends up to the left of them, try again.
+            separationAttempts.removeAll()
             return divider.setPosition(position)
         }
         separateItems()
@@ -326,7 +364,13 @@ final class MenuBarItemManager: ObservableObject {
         // Each section can be hidden by itself, so this has to be in order.
         let items = HiddenSection.allCases.flatMap { section in
             itemCache.managedItems.filter { item in
-                guard let unit = item.unit, let app = unit.appUnit, unit != app else {
+                guard let unit = item.unit, let app = unit.appUnit else {
+                    return false
+                }
+                if isSeparable(unit) {
+                    return layout.section(ofItem: unit) == section
+                }
+                guard unit != app else {
                     return false
                 }
                 let siblings = itemCache.managedItems.filter { $0.unit?.appUnit == app }
