@@ -50,6 +50,9 @@ final class MenuBarItemImageCache: ObservableObject {
             .throttle(for: 0.5, scheduler: DispatchQueue.main, latest: true)
             .sink { [weak self] in
                 Task {
+                    if self?.appState?.itemManager.isRearranging == true {
+                        try? await Task.sleep(for: .milliseconds(700))
+                    }
                     await self?.updateCache()
                 }
             }
@@ -66,8 +69,7 @@ final class MenuBarItemImageCache: ObservableObject {
         guard
             let appState,
             ScreenCapture.cachedCheckPermissions(),
-            // Items may overlap while they're being moved.
-            !appState.itemManager.lastMoveOperationOccurred(within: .seconds(1)),
+            !appState.itemManager.isRearranging,
             let displayID = appState.itemManager.itemCache.displayID,
             let screen = NSScreen.screens.first(where: { $0.displayID == displayID })
         else {
@@ -76,13 +78,22 @@ final class MenuBarItemImageCache: ObservableObject {
 
         let state = appState.navigationState
         let isInterfaceVisible = state.isIceBarPresented || state.isSearchPresented || state.isSettingsPresented
-        let items = appState.itemManager.itemCache.managedItems.filter { item in
-            // Once an item is hidden it's too late to take its picture, so
-            // make sure that there is one, even if it's not needed right now.
-            item.isOnScreen && (isInterfaceVisible || images[item.tag] == nil)
+        let visibleItems = appState.itemManager.itemCache.managedItems.filter(\.isOnScreen)
+        // Once an item is hidden it's too late to take its picture, so make
+        // sure that there is one, even if it's not needed right now.
+        let items = visibleItems.filter { item in
+            (isInterfaceVisible || images[item.tag] == nil) &&
+            // These have an open menu, so they're highlighted.
+            !appState.itemManager.isTemporarilyShown(item)
         }
+        guard !items.isEmpty else {
+            return
+        }
+
+        // The items may have moved since they were cached, or may do so while
+        // the picture is being taken. It would show a different item then.
+        let positions = await MenuBarReader.drawnPositions(on: displayID)
         guard
-            !items.isEmpty,
             let window = WindowInfo.menuBarAgentWindow(for: displayID),
             let capture = await ScreenCapture.capture(
                 [window.windowID],
@@ -93,11 +104,22 @@ final class MenuBarItemImageCache: ObservableObject {
             return
         }
 
+        let unchangedPositions = await MenuBarReader.drawnPositions(on: displayID).intersection(positions)
+        guard !appState.itemManager.isRearranging else {
+            return
+        }
+
         let scale = screen.backingScaleFactor
         var newImages = images
-        for item in items {
-            let bounds = item.bounds.offsetBy(dx: -window.bounds.minX, dy: -window.bounds.minY)
-            let cropRect = bounds.applying(CGAffineTransform(scaleX: scale, y: scale))
+        for item in items where unchangedPositions.contains(.init(pid: item.ownerPID, frame: item.bounds)) {
+            let limits = Self.limits(of: item, among: visibleItems)
+            let transform = CGAffineTransform(scaleX: scale, y: scale)
+                .translatedBy(x: -window.bounds.minX, y: -window.bounds.minY)
+            let cropRect = Self.drawnRect(
+                in: capture,
+                around: item.bounds.applying(transform),
+                limits: limits.applying(transform)
+            )
             if let image = capture.cropping(to: cropRect), !image.isTransparent() {
                 newImages[item.tag] = CapturedImage(cgImage: image, scale: scale)
             }
@@ -105,5 +127,46 @@ final class MenuBarItemImageCache: ObservableObject {
         if images != newImages {
             images = newImages
         }
+    }
+
+    /// Returns the area that an item can use without touching its neighbors.
+    private static func limits(of item: MenuBarItem, among items: [MenuBarItem]) -> CGRect {
+        let maximumOverflow: CGFloat = 8
+        let leadingGap = items.map { item.bounds.minX - $0.bounds.maxX }.filter { $0 >= 0 }.min() ?? .infinity
+        let trailingGap = items.map { $0.bounds.minX - item.bounds.maxX }.filter { $0 >= 0 }.min() ?? .infinity
+        let leading = min(leadingGap / 2, maximumOverflow)
+        let trailing = min(trailingGap / 2, maximumOverflow)
+        return CGRect(
+            x: item.bounds.minX - leading,
+            y: item.bounds.minY,
+            width: leading + item.bounds.width + trailing,
+            height: item.bounds.height
+        )
+    }
+
+    /// Extends an item's frame to contain everything that is drawn for it.
+    ///
+    /// Some items, such as the clock, are slightly wider than macOS says.
+    private static func drawnRect(in capture: CGImage, around frame: CGRect, limits: CGRect) -> CGRect {
+        func drawnWidth(from minX: CGFloat, to maxX: CGFloat, trimming edge: CGRectEdge) -> CGFloat {
+            let rect = CGRect(x: minX, y: frame.minY, width: maxX - minX, height: frame.height).integral
+            guard
+                rect.width > 0,
+                let image = capture.cropping(to: rect),
+                !image.isTransparent()
+            else {
+                return 0
+            }
+            return CGFloat(image.trimmingTransparency(around: [edge])?.width ?? 0)
+        }
+
+        let leading = drawnWidth(from: limits.minX, to: frame.minX, trimming: .minXEdge)
+        let trailing = drawnWidth(from: frame.maxX, to: limits.maxX, trimming: .maxXEdge)
+        return CGRect(
+            x: frame.minX - leading,
+            y: frame.minY,
+            width: leading + frame.width + trailing,
+            height: frame.height
+        )
     }
 }

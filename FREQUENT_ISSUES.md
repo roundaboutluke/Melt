@@ -1,7 +1,7 @@
 # Frequent Issues <!-- omit in toc -->
 
 - [Melt's icon disappears](#melts-icon-disappears)
-- [Melt asks for the Accessibility permission again](#melt-asks-for-the-accessibility-permission-again)
+- [Melt asks for permissions that are already granted](#melt-asks-for-permissions-that-are-already-granted)
 - [Melt shows app icons instead of pictures of the items](#melt-shows-app-icons-instead-of-pictures-of-the-items)
 - [Nothing gets hidden](#nothing-gets-hidden)
 - [An item can't be hidden or moved](#an-item-cant-be-hidden-or-moved)
@@ -13,15 +13,22 @@ Make sure that Melt is in the Applications folder. Otherwise, macOS hides its ic
 
 To get to the settings without the icon, open Melt again, or run `open melt://settings` in Terminal.
 
-## Melt asks for the Accessibility permission again
+## Melt asks for permissions that are already granted
 
-This happens if you build Melt yourself, as macOS considers each build to be a different app. Remove Melt from the list in `System Settings` > `Privacy & Security` > `Accessibility`, then add it again. [`Config/Signing.xcconfig`](Config/Signing.xcconfig) explains how to avoid this.
+If you build Melt yourself, macOS considers each build to be a different app. `System Settings` still shows Melt as turned on, but that only applies to the older build, and turning it off and on again doesn't help. Quit Melt, then remove the old permissions in Terminal:
+
+```sh
+tccutil reset Accessibility io.github.roundaboutluke.Melt
+tccutil reset ScreenCapture io.github.roundaboutluke.Melt
+```
+
+Open Melt and grant the permissions again. [`Config/Signing.xcconfig`](Config/Signing.xcconfig) explains how to keep them between builds.
 
 ## Melt shows app icons instead of pictures of the items
 
-Pictures need the optional Screen Recording permission, which you can grant in Melt's settings, under `Advanced`. If Melt is already turned on in `System Settings`, but its own settings say otherwise, the permission belongs to an older build. Remove Melt from the list, then grant the permission again.
+Pictures need the optional Screen Recording permission, which you can grant in Melt's settings, under `Advanced`. If it's turned on in `System Settings`, but Melt says otherwise, see [above](#melt-asks-for-permissions-that-are-already-granted).
 
-Melt can only take a picture of an item while it's visible, so show your hidden items once after granting the permission.
+Melt can only take a picture of an item while it's visible. If a hidden item has no picture, for example because its app was opened after Melt, turn off the Melt Bar and show your hidden items for a few seconds.
 
 ## Nothing gets hidden
 

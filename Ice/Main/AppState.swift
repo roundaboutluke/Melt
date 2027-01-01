@@ -75,8 +75,8 @@ final class AppState: ObservableObject {
 
         appearanceManager.performSetup(with: self)
         hidEventManager.performSetup(with: self)
-        await itemManager.performSetup(with: self)
         imageCache.performSetup(with: self)
+        await itemManager.performSetup(with: self)
         updatesManager.performSetup(with: self)
         userNotificationManager.performSetup(with: self)
 

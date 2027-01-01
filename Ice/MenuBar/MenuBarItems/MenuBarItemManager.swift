@@ -39,6 +39,7 @@ final class MenuBarItemManager: ObservableObject {
     private var cacheTask: Task<Void, Never>?
 
     private var lastMove: ContinuousClock.Instant?
+    private var lastVisibilityChange: ContinuousClock.Instant?
     private var cancellables = Set<AnyCancellable>()
 
     private(set) weak var appState: AppState?
@@ -58,6 +59,11 @@ final class MenuBarItemManager: ObservableObject {
 
     func performSetup(with appState: AppState) async {
         self.appState = appState
+        if effectiveLayout != SectionLayout() {
+            // Last chance to take pictures of the items that are about to be hidden.
+            await cacheItems()
+            await appState.imageCache.updateCache()
+        }
         configureCancellables(with: appState)
         updateVisibility()
         await cacheItems()
@@ -114,6 +120,20 @@ final class MenuBarItemManager: ObservableObject {
         lastMove.map { $0.duration(to: .now) <= duration } ?? false
     }
 
+    /// A Boolean value that indicates whether items may still be on their way
+    /// to their new position.
+    var isRearranging: Bool {
+        // macOS animates items after others have been hidden or shown.
+        lastMoveOperationOccurred(within: .seconds(1)) ||
+        lastVisibilityChange.map { $0.duration(to: .now) <= .milliseconds(600) } ?? false
+    }
+
+    /// Returns a Boolean value that indicates whether an item is only shown
+    /// for as long as it's being used.
+    func isTemporarilyShown(_ item: MenuBarItem) -> Bool {
+        item.unit.map(temporarilyShown.contains) ?? false
+    }
+
     // MARK: Visibility
 
     /// The layout in effect, accounting for the always-hidden section being off.
@@ -152,6 +172,7 @@ final class MenuBarItemManager: ObservableObject {
         ))
 
         if visibility.apply(plan) {
+            lastVisibilityChange = .now
             Task {
                 // Give macOS a moment to lay out the menu bar.
                 try? await Task.sleep(for: .milliseconds(150))

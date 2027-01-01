@@ -74,6 +74,18 @@ enum MenuBarReader {
         } ?? []
     }
 
+    /// The position of an item, and the process it belongs to.
+    struct DrawnPosition: Hashable, Sendable {
+        let pid: pid_t
+        let frame: CGRect
+    }
+
+    /// Returns the current positions of the items on a display.
+    @concurrent
+    nonisolated static func drawnPositions(on display: CGDirectDisplayID?) async -> Set<DrawnPosition> {
+        Set(drawnItems(on: display).map { DrawnPosition(pid: $0.pid, frame: $0.frame) })
+    }
+
     /// Reads the menu bar.
     @concurrent
     nonisolated static func read(apps: [App], display: CGDirectDisplayID?) async -> MenuBarSnapshot {

@@ -558,7 +558,7 @@ private struct MenuBarSearchItemView: View {
     private func picture(_ image: NSImage) -> some View {
         Image(nsImage: image)
             .frame(
-                width: item.bounds.width,
+                width: max(item.bounds.width, image.size.width + 12),
                 height: dimension
             )
             .menuBarItemContainer(

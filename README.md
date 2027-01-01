@@ -72,7 +72,7 @@ xcodebuild -project Ice.xcodeproj -scheme Melt -configuration Release -derivedDa
 ditto build/Build/Products/Release/Melt.app /Applications/Melt.app
 ```
 
-macOS ties permissions to the signature of an app. By default, Melt is signed for local use only, so you have to grant permissions again after each build. To avoid this, see [`Config/Signing.xcconfig`](Config/Signing.xcconfig).
+macOS ties permissions to the signature of an app. By default, Melt is signed for local use only, so you have to [reset and grant permissions again](FREQUENT_ISSUES.md#melt-asks-for-permissions-that-are-already-granted) after each build. To avoid this, see [`Config/Signing.xcconfig`](Config/Signing.xcconfig).
 
 ### How it works
 
