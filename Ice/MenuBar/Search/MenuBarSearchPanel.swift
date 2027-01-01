@@ -116,6 +116,7 @@ final class MenuBarSearchPanel: NSPanel {
         appState.navigationState.isSearchPresented = true
 
         Task {
+            await appState.itemManager.cacheItems()
             await appState.imageCache.updateCache()
 
             let hostingView = MenuBarSearchHostingView(appState: appState, model: model, displayID: screen.displayID, panel: self)
@@ -320,7 +321,7 @@ private struct MenuBarSearchContentView: View {
                 }
                 items.append(SearchItem(headerItem, name.displayString))
 
-                for item in itemManager.itemCache.managedItems(for: name).reversed() {
+                for item in itemManager.itemCache[name].reversed() where item.tag.namespace != .ice {
                     let listItem = ListItem.item(id: .item(item.tag)) {
                         performAction(for: item)
                     } content: {
@@ -377,11 +378,7 @@ private struct MenuBarSearchContentView: View {
         closePanel()
         Task {
             try await Task.sleep(for: .milliseconds(25))
-            if Bridging.isWindowOnScreen(item.windowID) {
-                try await itemManager.click(item: item, with: .left)
-            } else {
-                await itemManager.temporarilyShow(item: item, clickingWith: .left)
-            }
+            await itemManager.activate(item)
         }
     }
 }
@@ -393,7 +390,7 @@ private struct SettingsButton: View {
         Button(action: action) {
             Image(.iceCubeStroke)
                 .resizable()
-                .aspectRatio(contentMode: .fit)
+                .scaledToFit()
                 .foregroundStyle(.secondary)
                 .padding(2)
         }
@@ -415,12 +412,12 @@ private struct ShowItemButton: View {
     var body: some View {
         Button(action: action) {
             HStack {
-                Text("\(Bridging.isWindowOnScreen(item.windowID) ? "Click" : "Show") Item")
+                Text("\(item.isOnScreen ? "Click" : "Show") Item")
                     .padding(.leading, 5)
 
                 Image(systemName: "return")
                     .resizable()
-                    .aspectRatio(contentMode: .fit)
+                    .scaledToFit()
                     .frame(width: 11, height: 11)
                     .foregroundStyle(.secondary)
                     .fontWeight(.bold)
@@ -466,17 +463,6 @@ private struct BottomBarButtonStyle: ButtonStyle {
     }
 }
 
-@MainActor
-private let controlCenterIcon: NSImage? = {
-    guard let app = NSRunningApplication
-        .runningApplications(withBundleIdentifier: "com.apple.controlcenter")
-        .first
-    else {
-        return nil
-    }
-    return app.icon
-}()
-
 private struct MenuBarSearchItemView: View {
     @EnvironmentObject var appState: AppState
     @EnvironmentObject var imageCache: MenuBarItemImageCache
@@ -484,30 +470,23 @@ private struct MenuBarSearchItemView: View {
 
     let item: MenuBarItem
 
-    private var itemImage: NSImage {
+    /// A picture of the item, or `nil` if there is none. There's no need for a
+    /// fallback, as the app's icon is displayed anyway.
+    private var itemImage: NSImage? {
         guard
             let cached = imageCache.images[item.tag],
             let trimmed = cached.cgImage.trimmingTransparency(around: [.minXEdge, .maxXEdge])
         else {
-            return NSImage()
+            return nil
         }
-        let size = CGSize(
-            width: CGFloat(trimmed.width) / cached.scale,
-            height: CGFloat(trimmed.height) / cached.scale
-        )
-        return NSImage(cgImage: trimmed, size: size)
+        return MenuBarItemImageCache.CapturedImage(cgImage: trimmed, scale: cached.scale).nsImage
     }
 
     private var appIcon: NSImage? {
-        guard let app = item.sourceApplication else {
+        if case .system = item.unit {
             return nil
         }
-        switch item.tag.namespace {
-        case .controlCenter, .systemUIServer, .textInputMenuAgent:
-            return controlCenterIcon
-        default:
-            return app.icon
-        }
+        return item.sourceApplication?.icon
     }
 
     private var backgroundShape: some InsettableShape {
@@ -549,16 +528,16 @@ private struct MenuBarSearchItemView: View {
         if let appIcon {
             Image(nsImage: appIcon)
                 .resizable()
-                .aspectRatio(contentMode: .fit)
+                .scaledToFit()
                 .frame(width: dimension, height: dimension)
         } else {
             RoundedRectangle(cornerRadius: 5)
                 .fill(Color.accentColor.gradient)
                 .strokeBorder(Color.primary.gradient.quaternary)
                 .overlay {
-                    Image(systemName: "rectangle.topthird.inset.filled")
+                    Image(nsImage: item.fallbackImage)
                         .resizable()
-                        .aspectRatio(contentMode: .fit)
+                        .scaledToFit()
                         .foregroundStyle(.white)
                         .padding(3)
                         .shadow(radius: 2)
@@ -571,7 +550,13 @@ private struct MenuBarSearchItemView: View {
 
     @ViewBuilder
     private var itemView: some View {
-        Image(nsImage: itemImage)
+        if let itemImage {
+            picture(itemImage)
+        }
+    }
+
+    private func picture(_ image: NSImage) -> some View {
+        Image(nsImage: image)
             .frame(
                 width: item.bounds.width,
                 height: dimension

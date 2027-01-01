@@ -18,7 +18,6 @@ struct LayoutBar: View {
     }
 
     @EnvironmentObject var appState: AppState
-    @ObservedObject var imageCache: MenuBarItemImageCache
 
     let section: MenuBarSection.Name
 
@@ -44,13 +43,7 @@ struct LayoutBar: View {
             }
     }
 
-    @ViewBuilder
     private var mainContent: some View {
-        if imageCache.cacheFailed(for: section) {
-            Text("Unable to display menu bar items")
-                .font(.body)
-        } else {
-            Representable(appState: appState, section: section)
-        }
+        Representable(appState: appState, section: section)
     }
 }

@@ -27,8 +27,6 @@ struct AdvancedSettingsPane: View {
         IceForm {
             IceSection("Menu Bar Sections") {
                 enableAlwaysHiddenSection
-                showAllSectionsOnUserDrag
-                sectionDividerStyle
             }
             IceSection("Other") {
                 hideApplicationMenus
@@ -51,23 +49,6 @@ struct AdvancedSettingsPane: View {
     }
 
     @ViewBuilder
-    private var showAllSectionsOnUserDrag: some View {
-        Toggle(
-            "Show all sections when ⌘ Command + dragging menu bar items",
-            isOn: $settings.showAllSectionsOnUserDrag
-        )
-    }
-
-    @ViewBuilder
-    private var sectionDividerStyle: some View {
-        IcePicker("Section divider style", selection: $settings.sectionDividerStyle) {
-            ForEach(SectionDividerStyle.allCases) { style in
-                Text(style.localized).tag(style)
-            }
-        }
-    }
-
-    @ViewBuilder
     private var hideApplicationMenus: some View {
         Toggle(
             "Hide app menus when showing menu bar items",
@@ -77,7 +58,7 @@ struct AdvancedSettingsPane: View {
             Text(
                 """
                 Make more room in the menu bar by hiding the current app menus if \
-                needed. macOS requires Ice to make itself visible in the Dock while \
+                needed. macOS requires Melt to make itself visible in the Dock while \
                 this setting is in effect.
                 """
             )
@@ -95,7 +76,7 @@ struct AdvancedSettingsPane: View {
             Text(
                 """
                 Right-click in an empty area of the menu bar to display a minimal \
-                version of Ice's menu. Disable this setting if you encounter conflicts \
+                version of Melt's menu. Disable this setting if you encounter conflicts \
                 with other apps.
                 """
             )

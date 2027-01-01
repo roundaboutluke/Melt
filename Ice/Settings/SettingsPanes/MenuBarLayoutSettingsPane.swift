@@ -3,36 +3,65 @@
 //  Ice
 //
 
+import MeltCore
 import SwiftUI
 
 struct MenuBarLayoutSettingsPane: View {
     @EnvironmentObject var appState: AppState
     @ObservedObject var itemManager: MenuBarItemManager
+    @ObservedObject var layoutStore: LayoutStore
+    @State private var editedProfile: EditedProfile?
+    @State private var editedName = ""
+
+    private enum EditedProfile {
+        case new
+        case existing(UUID)
+    }
 
     private var hasItems: Bool {
         !itemManager.itemCache.managedItems.isEmpty
     }
 
+    private var isOverriddenByTrigger: Bool {
+        layoutStore.activeProfile.id != layoutStore.library.selectedID
+    }
+
     var body: some View {
-        if !ScreenCapture.cachedCheckPermissions() {
-            missingScreenRecordingPermissions
-        } else if appState.menuBarManager.isMenuBarHiddenBySystemUserDefaults {
-            cannotArrange
-        } else {
-            IceForm(spacing: 20) {
-                header
-                layoutBars
+        IceForm(spacing: 20) {
+            if let issue = itemManager.issue {
+                CalloutBox(systemImage: "exclamationmark.triangle") {
+                    Text(issue.message)
+                }
+            }
+            header
+            layoutBars
+            IceSection("Profiles") {
+                profilePicker
+            }
+            SpacersSection(spacerManager: appState.spacerManager)
+        }
+        .alert(
+            "Profile Name",
+            isPresented: Binding { editedProfile != nil } set: { if !$0 { editedProfile = nil } },
+            presenting: editedProfile
+        ) { profile in
+            TextField("Name", text: $editedName)
+            Button("Cancel", role: .cancel) { }
+            Button("Save") {
+                switch profile {
+                case .new: layoutStore.addProfile(named: editedName)
+                case .existing(let id): layoutStore.renameProfile(id, to: editedName)
+                }
             }
         }
     }
 
-    @ViewBuilder
     private var header: some View {
         IceSection {
             VStack(spacing: 3) {
                 Text("Drag to arrange your menu bar items into different sections.")
                     .font(.title3.bold())
-                Text("Items can also be arranged by ⌘ Command + dragging them in the menu bar.")
+                Text("macOS hides all items of an app together.")
                     .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(.secondary)
             }
@@ -40,7 +69,6 @@ struct MenuBarLayoutSettingsPane: View {
         }
     }
 
-    @ViewBuilder
     private var layoutBars: some View {
         VStack(spacing: 20) {
             ForEach(MenuBarSection.Name.allCases, id: \.self) { section in
@@ -52,40 +80,13 @@ struct MenuBarLayoutSettingsPane: View {
         .allowsHitTesting(hasItems)
         .overlay {
             if !hasItems {
-                loadingMenuBarItems
+                VStack {
+                    Text("Loading menu bar items…")
+                    ProgressView()
+                }
+                .font(.title)
             }
         }
-    }
-
-    @ViewBuilder
-    private var cannotArrange: some View {
-        Text("Ice cannot arrange menu bar items in automatically hidden menu bars.")
-            .font(.title3)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
-    }
-
-    @ViewBuilder
-    private var missingScreenRecordingPermissions: some View {
-        VStack {
-            Text("Menu bar layout requires screen recording permissions.")
-                .font(.title2)
-
-            Button {
-                appState.navigationState.settingsNavigationIdentifier = .advanced
-            } label: {
-                Text("Go to Advanced Settings")
-            }
-            .buttonStyle(.link)
-        }
-    }
-
-    @ViewBuilder
-    private var loadingMenuBarItems: some View {
-        VStack {
-            Text("Loading menu bar items…")
-            ProgressView()
-        }
-        .font(.title)
     }
 
     @ViewBuilder
@@ -99,7 +100,102 @@ struct MenuBarLayoutSettingsPane: View {
                     .font(.headline)
                     .padding(.leading, 8)
 
-                LayoutBar(imageCache: appState.imageCache, section: name)
+                LayoutBar(section: name)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var profilePicker: some View {
+        let profiles = layoutStore.library.profiles
+
+        IcePicker("Current profile", selection: Binding {
+            layoutStore.library.selectedID
+        } set: { id in
+            layoutStore.selectProfile(id)
+        }) {
+            ForEach(profiles) { profile in
+                Text(profile.name).tag(profile.id)
+            }
+        }
+        .annotation("Each profile has its own hidden and always-hidden items.")
+
+        if isOverriddenByTrigger {
+            CalloutBox(systemImage: "wand.and.stars") {
+                Text("A trigger is using “\(layoutStore.activeProfile.name)” at the moment. Changes apply to that profile.")
+            }
+        }
+
+        HStack {
+            Button("New Profile…") {
+                editedName = ""
+                editedProfile = .new
+            }
+            Spacer()
+            Button("Rename…") {
+                editedName = layoutStore.library[layoutStore.library.selectedID]?.name ?? ""
+                editedProfile = .existing(layoutStore.library.selectedID)
+            }
+            Button("Delete", role: .destructive) {
+                let id = layoutStore.library.selectedID
+                appState.settings.hotkeys.remove(.profile(id))
+                layoutStore.removeProfile(id)
+            }
+            .disabled(profiles.count == 1)
+        }
+    }
+}
+
+extension MenuBarItemManager.Issue {
+    /// A description to show to the user.
+    var message: LocalizedStringKey {
+        switch self {
+        case .unsupported:
+            "This version of macOS doesn't support hiding menu bar items. Check for an update of Melt."
+        case .rejected:
+            "macOS refused to hide menu bar items. Try logging out and back in."
+        case .notInApplications:
+            "Move Melt to the Applications folder. Otherwise, its own icon disappears whenever it hides other items."
+        }
+    }
+}
+
+// MARK: - SpacersSection
+
+private struct SpacersSection: View {
+    @ObservedObject var spacerManager: SpacerManager
+
+    var body: some View {
+        IceSection("Spacers") {
+            ForEach($spacerManager.spacers) { $spacer in
+                HStack {
+                    TextField("Text or emoji", text: $spacer.text, prompt: Text("Blank"))
+                        .labelsHidden()
+                        .frame(width: 120)
+                    if spacer.text.isEmpty {
+                        IceSlider(
+                            "\(Int(spacer.width)) pt",
+                            value: $spacer.width,
+                            in: MenuBarSpacer.widthRange,
+                            step: 2
+                        )
+                    } else {
+                        Spacer()
+                    }
+                    Button("Remove", systemImage: "minus.circle") {
+                        spacerManager.spacers.removeAll { $0.id == spacer.id }
+                    }
+                    .labelStyle(.iconOnly)
+                    .buttonStyle(.borderless)
+                }
+            }
+            HStack {
+                Text("Separate items with a blank space, a label, or an emoji.")
+                    .foregroundStyle(.secondary)
+                Spacer()
+                Button("Add Spacer") {
+                    spacerManager.spacers.append(MenuBarSpacer())
+                }
             }
         }
     }

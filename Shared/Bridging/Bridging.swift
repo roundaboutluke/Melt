@@ -248,53 +248,6 @@ extension Bridging {
         return list.contains(spaceID)
     }
 
-    /// Returns a Boolean value that indicates whether the given window
-    /// intersects the given display bounds.
-    ///
-    /// - Parameters:
-    ///   - windowID: An identifier for a window.
-    ///   - displayBounds: The bounds of a display.
-    static func windowIntersectsDisplayBounds(_ windowID: CGWindowID, _ displayBounds: CGRect) -> Bool {
-        if let windowBounds = getWindowBounds(for: windowID) {
-            return displayBounds.intersects(windowBounds)
-        }
-        return false
-    }
-
-    /// Returns a Boolean value that indicates whether the given window
-    /// is on the specified display.
-    ///
-    /// - Parameters:
-    ///   - windowID: An identifier for a window.
-    ///   - displayID: An identifier for a display.
-    static func isWindowOnDisplay(_ windowID: CGWindowID, _ displayID: CGDirectDisplayID) -> Bool {
-        let displayBounds = CGDisplayBounds(displayID)
-        return windowIntersectsDisplayBounds(windowID, displayBounds)
-    }
-
-    /// Returns a Boolean value that indicates whether the given window
-    /// is on screen.
-    ///
-    /// - Parameter windowID: An identifier for a window.
-    static func isWindowOnScreen(_ windowID: CGWindowID) -> Bool {
-        // On screen window list could potentially include menu bar
-        // items hidden via drag-and-drop (seems like a bug in macOS?).
-        //
-        // Checking individual displays could be relatively expensive,
-        // so we can at least short circuit if the window is _not_ in
-        // the list.
-        if !getOnScreenWindowList().contains(windowID) {
-            return false
-        }
-        guard let windowBounds = getWindowBounds(for: windowID) else {
-            return false
-        }
-        return getActiveDisplayList().contains { displayID in
-            let displayBounds = CGDisplayBounds(displayID)
-            return displayBounds.intersects(windowBounds)
-        }
-    }
-
     // MARK: Private Window List Helpers
 
     private static func getWindowCount() -> Int32? {
@@ -343,19 +296,6 @@ extension Bridging {
         return [CGWindowID](list[..<Int(count)])
     }
 
-    private static func getProcessMenuBarWindowList() -> [CGWindowID] {
-        guard var count = getWindowCount() else {
-            return []
-        }
-        var list = [CGWindowID](repeating: 0, count: Int(count))
-        let result = CGSGetProcessMenuBarWindowList(getMainConnection(), nullConnection, count, &list, &count)
-        guard result == .success else {
-            logger.error("CGSGetProcessMenuBarWindowList failed with error \(result.logString, privacy: .public)")
-            return []
-        }
-        return [CGWindowID](list[..<Int(count)])
-    }
-
     // MARK: Public Window List API
 
     /// Options that specify the identifiers in a window list.
@@ -367,20 +307,6 @@ extension Bridging {
 
         /// Specifies windows on the currently active space.
         static let activeSpace = WindowListOption(rawValue: 1 << 1)
-    }
-
-    /// Options that specify the identifiers in a menu bar window list.
-    struct MenuBarWindowListOption: OptionSet {
-        let rawValue: Int
-
-        /// Specifies windows that are currently on screen.
-        static let onScreen = MenuBarWindowListOption(rawValue: 1 << 0)
-
-        /// Specifies windows on the currently active space.
-        static let activeSpace = MenuBarWindowListOption(rawValue: 1 << 1)
-
-        /// Specifies only windows that represent menu bar items.
-        static let itemsOnly = MenuBarWindowListOption(rawValue: 1 << 2)
     }
 
     /// Returns a list of window identifiers.
@@ -400,41 +326,6 @@ extension Bridging {
             }
         }
         return list
-    }
-
-    /// Returns a list of window identifiers for elements in the
-    /// menu bar.
-    ///
-    /// - Parameter option: Options that filter the returned list.
-    ///   Pass an empty option set to return all available windows.
-    static func getMenuBarWindowList(option: MenuBarWindowListOption = []) -> [CGWindowID] {
-        var predicates = [(CGWindowID) -> Bool]()
-
-        if option.contains(.onScreen) {
-            let onScreenList = Set(getOnScreenWindowList())
-            predicates.append { windowID in
-                onScreenList.contains(windowID)
-            }
-        }
-
-        if option.contains(.activeSpace) {
-            let activeSpaceID = getActiveSpaceID()
-            predicates.append { windowID in
-                isWindowOnSpace(windowID, activeSpaceID)
-            }
-        }
-
-        if option.contains(.itemsOnly) {
-            predicates.append { windowID in
-                getWindowLevel(for: windowID) != kCGMainMenuWindowLevel
-            }
-        }
-
-        return getProcessMenuBarWindowList().filter { windowID in
-            predicates.allSatisfy { predicate in
-                predicate(windowID)
-            }
-        }
     }
 
     // MARK: - CGWindowList Helpers

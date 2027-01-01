@@ -1,0 +1,21 @@
+// Ad-hoc signing by default, so that the project builds for anyone.
+//
+// macOS ties the Accessibility permission to the app's signature. With ad-hoc
+// signing, every rebuild counts as a different app and has to be granted the
+// permission again. To avoid that, create Config/Local.xcconfig (which Git
+// ignores) with your own team:
+//
+//     CODE_SIGN_STYLE = Automatic
+//     CODE_SIGN_IDENTITY = Apple Development
+//     DEVELOPMENT_TEAM = YOURTEAMID
+//     ENABLE_HARDENED_RUNTIME = YES
+//
+// The hardened runtime is required to notarize the app. It can't be used with
+// ad-hoc signing, as macOS would refuse to load the Sparkle framework.
+
+CODE_SIGN_STYLE = Manual
+CODE_SIGN_IDENTITY = -
+DEVELOPMENT_TEAM =
+ENABLE_HARDENED_RUNTIME = NO
+
+#include? "Local.xcconfig"

@@ -30,6 +30,14 @@ enum AXHelpers {
         queue.sync { try? app.attribute(.extrasMenuBar) }
     }
 
+    static func menuBar(for app: Application) -> UIElement? {
+        queue.sync { try? app.attribute(.menuBar) }
+    }
+
+    static func pid(of element: UIElement) -> pid_t? {
+        queue.sync { try? element.pid() }
+    }
+
     static func children(for element: UIElement) -> [UIElement] {
         queue.sync { try? element.arrayAttribute(.children) } ?? []
     }

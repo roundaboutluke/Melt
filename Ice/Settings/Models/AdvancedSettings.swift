@@ -15,13 +15,6 @@ final class AdvancedSettings: ObservableObject {
     /// is enabled.
     @Published var enableAlwaysHiddenSection = false
 
-    /// A Boolean value that indicates whether to show all sections when
-    /// the user is dragging items in the menu bar.
-    @Published var showAllSectionsOnUserDrag = true
-
-    /// The display style for section divider control items.
-    @Published var sectionDividerStyle: SectionDividerStyle = .noDivider
-
     /// A Boolean value that indicates whether the application menus
     /// should be hidden if needed to show all menu bar items.
     @Published var hideApplicationMenus = true
@@ -52,17 +45,10 @@ final class AdvancedSettings: ObservableObject {
     /// Loads the model's initial state.
     private func loadInitialState() {
         Defaults.ifPresent(key: .enableAlwaysHiddenSection, assign: &enableAlwaysHiddenSection)
-        Defaults.ifPresent(key: .showAllSectionsOnUserDrag, assign: &showAllSectionsOnUserDrag)
         Defaults.ifPresent(key: .hideApplicationMenus, assign: &hideApplicationMenus)
         Defaults.ifPresent(key: .enableSecondaryContextMenu, assign: &enableSecondaryContextMenu)
         Defaults.ifPresent(key: .showOnHoverDelay, assign: &showOnHoverDelay)
         Defaults.ifPresent(key: .tempShowInterval, assign: &tempShowInterval)
-
-        Defaults.ifPresent(key: .sectionDividerStyle) { rawValue in
-            if let style = SectionDividerStyle(rawValue: rawValue) {
-                sectionDividerStyle = style
-            }
-        }
     }
 
     /// Configures the internal observers for the model.
@@ -73,20 +59,6 @@ final class AdvancedSettings: ObservableObject {
             .receive(on: DispatchQueue.main)
             .sink { enable in
                 Defaults.set(enable, forKey: .enableAlwaysHiddenSection)
-            }
-            .store(in: &c)
-
-        $showAllSectionsOnUserDrag
-            .receive(on: DispatchQueue.main)
-            .sink { showAll in
-                Defaults.set(showAll, forKey: .showAllSectionsOnUserDrag)
-            }
-            .store(in: &c)
-
-        $sectionDividerStyle
-            .receive(on: DispatchQueue.main)
-            .sink { style in
-                Defaults.set(style.rawValue, forKey: .sectionDividerStyle)
             }
             .store(in: &c)
 
@@ -119,22 +91,5 @@ final class AdvancedSettings: ObservableObject {
             .store(in: &c)
 
         cancellables = c
-    }
-}
-
-// MARK: - SectionDividerStyle
-
-enum SectionDividerStyle: Int, CaseIterable, Identifiable {
-    case noDivider = 0
-    case chevron = 1
-
-    var id: Int { rawValue }
-
-    /// Localized string key representation.
-    var localized: LocalizedStringKey {
-        switch self {
-        case .noDivider: "None"
-        case .chevron: "Chevron"
-        }
     }
 }

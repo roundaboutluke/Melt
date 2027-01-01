@@ -9,6 +9,14 @@ import SwiftUI
 /// Manager for app updates.
 @MainActor
 final class UpdatesManager: NSObject, ObservableObject {
+    /// A Boolean value that indicates whether the app can update itself.
+    ///
+    /// This requires an update feed (`SUFeedURL`) and the public part of the
+    /// key that updates are signed with (`SUPublicEDKey`) in `Info.plist`.
+    static let isConfigured = ["SUFeedURL", "SUPublicEDKey"].allSatisfy { key in
+        (Bundle.main.object(forInfoDictionaryKey: key) as? String)?.isEmpty == false
+    }
+
     /// A Boolean value that indicates whether the user can check for updates.
     @Published var canCheckForUpdates = false
 
@@ -20,7 +28,7 @@ final class UpdatesManager: NSObject, ObservableObject {
 
     /// The underlying updater controller.
     private(set) lazy var updaterController = SPUStandardUpdaterController(
-        startingUpdater: true,
+        startingUpdater: Self.isConfigured,
         updaterDelegate: self,
         userDriverDelegate: self
     )
@@ -55,6 +63,9 @@ final class UpdatesManager: NSObject, ObservableObject {
     /// Performs the initial setup of the manager.
     func performSetup(with appState: AppState) {
         self.appState = appState
+        guard Self.isConfigured else {
+            return
+        }
         _ = updaterController
         configureCancellables()
     }
@@ -69,6 +80,10 @@ final class UpdatesManager: NSObject, ObservableObject {
 
     /// Checks for app updates.
     @objc func checkForUpdates() {
+        guard Self.isConfigured else {
+            NSWorkspace.shared.open(Constants.releasesURL)
+            return
+        }
         #if DEBUG
         // Checking for updates hangs in debug mode.
         let alert = NSAlert()

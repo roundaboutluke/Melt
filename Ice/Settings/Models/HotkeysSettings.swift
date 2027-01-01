@@ -13,19 +13,14 @@ final class HotkeysSettings: ObservableObject {
     /// The app's hotkey registry.
     let registry = HotkeyRegistry()
 
-    /// The app's hotkeys.
-    let hotkeys = HotkeyAction.allCases.map { action in
-        Hotkey(action: action)
-    }
+    /// The app's hotkeys, keyed by their actions.
+    private var hotkeys = [HotkeyAction: Hotkey]()
 
-    /// Encoder for properties.
-    private let encoder = JSONEncoder()
-
-    /// Decoder for properties.
-    private let decoder = JSONDecoder()
+    /// The items that the user has added a hotkey for.
+    @Published private(set) var itemTags = [MenuBarItemTag]()
 
     /// Storage for internal observers.
-    private var cancellables = Set<AnyCancellable>()
+    private var cancellables = [HotkeyAction: AnyCancellable]()
 
     /// The shared app state.
     private(set) weak var appState: AppState?
@@ -33,61 +28,88 @@ final class HotkeysSettings: ObservableObject {
     /// Performs the initial setup of the model.
     func performSetup(with appState: AppState) {
         self.appState = appState
-        for hotkey in hotkeys {
-            hotkey.performSetup(with: appState)
+        for action in BuiltinHotkeyAction.allCases {
+            hotkey(withAction: .builtin(action))
         }
-        loadInitialState()
-        configureCancellables()
-    }
-
-    /// Loads the model's initial state.
-    private func loadInitialState() {
-        guard
-            let dictionary = Defaults.dictionary(forKey: .hotkeys) as? [String: Data],
-            !dictionary.isEmpty
-        else {
-            return
-        }
-        for hotkey in hotkeys {
-            guard let data = dictionary[hotkey.action.rawValue] else {
+        for key in (Defaults.dictionary(forKey: .hotkeys) ?? [:]).keys.sorted() {
+            guard let action = HotkeyAction(storageKey: key) else {
                 continue
             }
-            do {
-                if let keyCombination = try decoder.decode(KeyCombination?.self, from: data) {
-                    hotkey.keyCombination = keyCombination
-                }
-            } catch {
-                Logger.serialization.error("Error decoding hotkey: \(error, privacy: .public)")
+            hotkey(withAction: action)
+            if case .item(let tag) = action {
+                itemTags.append(tag)
             }
         }
-    }
-
-    /// Configures the internal observers for the model.
-    private func configureCancellables() {
-        var c = Set<AnyCancellable>()
-
-        for hotkey in hotkeys {
-            hotkey.$keyCombination
-                .encode(encoder: encoder)
-                .receive(on: DispatchQueue.main)
-                .sink { completion in
-                    if case .failure(let error) = completion {
-                        Logger.serialization.error("Error encoding hotkey: \(error, privacy: .public)")
-                    }
-                } receiveValue: { data in
-                    withMutableCopy(of: Defaults.dictionary(forKey: .hotkeys) ?? [:]) { dictionary in
-                        dictionary[hotkey.action.rawValue] = data
-                        Defaults.set(dictionary, forKey: .hotkeys)
-                    }
-                }
-                .store(in: &c)
-        }
-
-        cancellables = c
     }
 
     /// Returns the hotkey with the given action.
-    func hotkey(withAction action: HotkeyAction) -> Hotkey? {
-        hotkeys.first { $0.action == action }
+    @discardableResult
+    func hotkey(withAction action: HotkeyAction) -> Hotkey {
+        if let hotkey = hotkeys[action] {
+            return hotkey
+        }
+        let hotkey = Hotkey(action: action, keyCombination: storedKeyCombination(for: action))
+        hotkeys[action] = hotkey
+        if let appState {
+            hotkey.performSetup(with: appState)
+        }
+        cancellables[action] = hotkey.$keyCombination
+            .dropFirst()
+            .sink { [weak self] keyCombination in
+                self?.store(keyCombination, for: action)
+            }
+        return hotkey
+    }
+
+    /// Returns the hotkey with the given action.
+    func hotkey(withAction action: BuiltinHotkeyAction) -> Hotkey {
+        hotkey(withAction: .builtin(action))
+    }
+
+    /// Adds a hotkey that clicks an item.
+    func addItem(_ tag: MenuBarItemTag) {
+        guard !itemTags.contains(tag) else {
+            return
+        }
+        hotkey(withAction: .item(tag))
+        store(nil, for: .item(tag))
+        itemTags.append(tag)
+    }
+
+    /// Removes the hotkey that clicks an item.
+    func removeItem(_ tag: MenuBarItemTag) {
+        itemTags.removeAll { $0 == tag }
+        remove(.item(tag))
+    }
+
+    /// Removes the hotkey with the given action.
+    func remove(_ action: HotkeyAction) {
+        cancellables[action] = nil
+        hotkeys.removeValue(forKey: action)?.disable()
+        var dictionary = Defaults.dictionary(forKey: .hotkeys) ?? [:]
+        dictionary[action.storageKey] = nil
+        Defaults.set(dictionary, forKey: .hotkeys)
+    }
+
+    private func storedKeyCombination(for action: HotkeyAction) -> KeyCombination? {
+        guard let data = Defaults.dictionary(forKey: .hotkeys)?[action.storageKey] as? Data else {
+            return nil
+        }
+        do {
+            return try JSONDecoder().decode(KeyCombination?.self, from: data)
+        } catch {
+            Logger.serialization.error("Error decoding hotkey: \(error, privacy: .public)")
+            return nil
+        }
+    }
+
+    private func store(_ keyCombination: KeyCombination?, for action: HotkeyAction) {
+        do {
+            var dictionary = Defaults.dictionary(forKey: .hotkeys) ?? [:]
+            dictionary[action.storageKey] = try JSONEncoder().encode(keyCombination)
+            Defaults.set(dictionary, forKey: .hotkeys)
+        } catch {
+            Logger.serialization.error("Error encoding hotkey: \(error, privacy: .public)")
+        }
     }
 }

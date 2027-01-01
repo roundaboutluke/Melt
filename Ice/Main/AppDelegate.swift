@@ -11,12 +11,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// The shared app state.
     let appState = AppState()
 
+    /// The app's delegate. `NSApp.delegate` is an object of SwiftUI's.
+    private(set) static weak var shared: AppDelegate?
+
     // MARK: NSApplicationDelegate Methods
 
     func applicationWillFinishLaunching(_ notification: Notification) {
         // Initial chore work.
         NSSplitViewItem.swizzle()
-        MigrationManager(appState: appState).migrateAll()
+        Self.shared = self
+        IceImporter.importIfNeeded()
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -49,6 +53,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         case .missing:
             appState.permissions.logger.debug("Failed required permissions checks")
             appState.performSetup(hasPermissions: false)
+        }
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        appState.itemManager.showAllItems()
+    }
+
+    func application(_ application: NSApplication, open urls: [URL]) {
+        for url in urls {
+            guard let command = URLCommand(url) else {
+                Logger.default.error("Unknown command: \(url, privacy: .public)")
+                continue
+            }
+            if appState.isReady {
+                command.perform(appState: appState)
+            }
         }
     }
 

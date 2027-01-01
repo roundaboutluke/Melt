@@ -156,8 +156,6 @@ extension Defaults {
 
         // MARK: Advanced Settings
         case enableAlwaysHiddenSection = "EnableAlwaysHiddenSection"
-        case showAllSectionsOnUserDrag = "ShowAllSectionsOnUserDrag"
-        case sectionDividerStyle = "SectionDividerStyle"
         case hideApplicationMenus = "HideApplicationMenus"
         case enableSecondaryContextMenu = "EnableSecondaryContextMenu"
         case showOnHoverDelay = "ShowOnHoverDelay"
@@ -166,32 +164,12 @@ extension Defaults {
         // MARK: Appearance Settings
         case menuBarAppearanceConfigurationV2 = "MenuBarAppearanceConfigurationV2"
 
-        // MARK: Migration
-        case hasMigrated0_8_0 = "hasMigrated0_8_0"
-        case hasMigrated0_10_0 = "hasMigrated0_10_0"
-        case hasMigrated0_10_1 = "hasMigrated0_10_1"
-        case hasMigrated0_11_10 = "hasMigrated0_11_10"
-        case hasMigrated0_11_13 = "hasMigrated0_11_13"
-        case hasMigrated0_11_13_1 = "hasMigrated0_11_13_1"
+        // MARK: Layout
+        case profiles = "Profiles"
+        case triggers = "Triggers"
+        case spacers = "Spacers"
 
-        // MARK: Deprecated (Appearance Settings)
-        case menuBarHasBorder = "MenuBarHasBorder"
-        case menuBarBorderColor = "MenuBarBorderColor"
-        case menuBarBorderWidth = "MenuBarBorderWidth"
-        case menuBarHasShadow = "MenuBarHasShadow"
-        case menuBarTintKind = "MenuBarTintKind"
-        case menuBarTintColor = "MenuBarTintColor"
-        case menuBarTintGradient = "MenuBarTintGradient"
-        case menuBarShapeKind = "MenuBarShapeKind"
-        case menuBarFullShapeInfo = "MenuBarFullShapeInfo"
-        case menuBarSplitShapeInfo = "MenuBarSplitShapeInfo"
-        case menuBarAppearanceConfiguration = "MenuBarAppearanceConfiguration"
-
-        // MARK: Deprecated (Advanced Settings)
-        case showSectionDividers = "ShowSectionDividers"
-        case canToggleAlwaysHiddenSection = "CanToggleAlwaysHiddenSection"
-
-        // MARK: Deprecated (Other)
-        case sections = "Sections"
+        // MARK: Import
+        case hasImportedIceSettings = "HasImportedIceSettings"
     }
 }

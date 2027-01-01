@@ -8,7 +8,10 @@ import Combine
 
 // MARK: - ControlItem
 
-/// A status item that controls a section in the menu bar.
+/// An object that controls a section in the menu bar.
+///
+/// Only the control item for the visible section (the app's icon) has a status
+/// item. The others merely hold the state of their section.
 @MainActor
 final class ControlItem {
     /// An identifier for a control item.
@@ -19,29 +22,6 @@ final class ControlItem {
         case hidden = "Ice.ControlItem.Hidden"
         /// The identifier for the control item for the always-hidden section.
         case alwaysHidden = "Ice.ControlItem.AlwaysHidden"
-
-        /// A tag for the control item with this identifier.
-        var tag: MenuBarItemTag {
-            switch self {
-            case .visible: .visibleControlItem
-            case .hidden: .hiddenControlItem
-            case .alwaysHidden: .alwaysHiddenControlItem
-            }
-        }
-
-        /// Returns the length associated with this identifier and
-        /// the given hiding state.
-        func length(for state: HidingState) -> CGFloat {
-            switch self {
-            case .visible:
-                Lengths.standard
-            case .hidden, .alwaysHidden:
-                switch state {
-                case .showSection: Lengths.standard
-                case .hideSection: Lengths.expanded
-                }
-            }
-        }
     }
 
     /// A hiding state for a control item.
@@ -50,49 +30,23 @@ final class ControlItem {
         case hideSection
     }
 
-    /// A namespace for control item lengths.
-    private enum Lengths {
-        static let standard: CGFloat = NSStatusItem.variableLength
-        static let expanded: CGFloat = 10_000
-    }
-
     /// Storage for a control item's underlying status item.
     private final class StatusItemStorage {
         let statusItem: NSStatusItem
-        let constraint: NSLayoutConstraint?
 
         /// Creates a new storage instance.
         @MainActor
         init(controlItem: ControlItem) {
             ControlItemDefaults.preflightSetup(for: controlItem)
 
-            self.statusItem = NSStatusBar.system.statusItem(withLength: 0)
+            self.statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
             self.statusItem.autosaveName = controlItem.identifier.rawValue
 
             if let button = statusItem.button {
-                // This could break in a new macOS release, but we need this constraint in order to
-                // be able to hide the status item when the `ShowSectionDividers` setting is disabled.
-                // A previous implementation used `statusItem.isVisible`, which was more robust, but
-                // would completely remove the status item. With the current set of features, we use
-                // the control item positions to determine the items in each section, so we need the
-                // status item to be present if its section is enabled. The new solution is to remove
-                // a constraint from the item's content view prevents it from having a length of zero.
-                // Then, we set the length. FIXME: Find a replacement for this.
-                if
-                    let constraints = button.window?.contentView?.constraintsAffectingLayout(for: .horizontal),
-                    let constraint = constraints.first(where: Predicates.controlItemConstraint(button: button))
-                {
-                    assert(constraints.filter(Predicates.controlItemConstraint(button: button)).count == 1)
-                    self.constraint = constraint
-                } else {
-                    self.constraint = nil
-                }
-
+                button.setAccessibilityIdentifier(controlItem.identifier.rawValue)
                 button.target = controlItem
                 button.action = #selector(controlItem.performAction)
                 button.sendAction(on: [.leftMouseDown, .rightMouseUp])
-            } else {
-                self.constraint = nil
             }
         }
 
@@ -130,7 +84,7 @@ final class ControlItem {
     let identifier: Identifier
 
     /// Lazy storage for the control item's underlying status item.
-    private lazy var storage = StatusItemStorage(controlItem: self)
+    private lazy var storage = identifier == .visible ? StatusItemStorage(controlItem: self) : nil
 
     /// The shared app state.
     private weak var appState: AppState?
@@ -139,25 +93,17 @@ final class ControlItem {
     private var cancellables = Set<AnyCancellable>()
 
     /// The control item's underlying status item.
-    private var statusItem: NSStatusItem {
-        storage.statusItem
+    private var statusItem: NSStatusItem? {
+        storage?.statusItem
     }
 
-    /// A horizontal constraint for the control item's content view.
-    private var constraint: NSLayoutConstraint? {
-        storage.constraint
-    }
-
-    /// A Boolean value that indicates whether the control item serves as
-    /// a divider between sections.
-    var isSectionDivider: Bool {
-        identifier != .visible
-    }
-
-    /// A Boolean value that indicates whether the control item is currently
-    /// displayed in the menu bar.
+    /// A Boolean value that indicates whether the control item is in use.
     var isAddedToMenuBar: Bool {
-        statusItem.isVisible
+        switch identifier {
+        case .visible: statusItem?.isVisible ?? false
+        case .hidden: true
+        case .alwaysHidden: appState?.settings.advanced.enableAlwaysHiddenSection ?? false
+        }
     }
 
     /// The corresponding section name for the control item.
@@ -182,31 +128,31 @@ final class ControlItem {
 
     /// Configures the internal observers for the control item.
     private func configureCancellables() {
+        guard let appState else {
+            return
+        }
+
         var c = Set<AnyCancellable>()
+
+        if identifier == .alwaysHidden {
+            appState.settings.advanced.$enableAlwaysHiddenSection
+                .removeDuplicates()
+                .receive(on: DispatchQueue.main)
+                .sink { [weak self] isEnabled in
+                    self?.updateHotkey(isEnabled: isEnabled)
+                }
+                .store(in: &c)
+        }
+
+        guard let statusItem else {
+            cancellables = c
+            return
+        }
 
         $state
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in
                 self?.updateStatusItem()
-            }
-            .store(in: &c)
-
-        statusItem.publisher(for: \.isVisible)
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] isVisible in
-                guard
-                    let self,
-                    let menuBarManager = appState?.menuBarManager,
-                    let section = menuBarManager.section(withName: sectionName),
-                    let hotkey = section.hotkey
-                else {
-                    return
-                }
-                if isVisible {
-                    hotkey.enable()
-                } else {
-                    hotkey.disable()
-                }
             }
             .store(in: &c)
 
@@ -252,186 +198,82 @@ final class ControlItem {
             }
             .store(in: &c)
 
-        if let appState {
-            appState.$isDraggingMenuBarItem
-                .removeDuplicates()
-                .receive(on: DispatchQueue.main)
-                .sink { [weak self] isDragging in
-                    guard let self else {
-                        return
-                    }
-                    if isDragging {
-                        updateStatusItem()
-                    }
+        appState.settings.general.$showIceIcon
+            .combineLatest(statusItem.publisher(for: \.isVisible))
+            .removeDuplicates { $0 == $1 }
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] shouldShow, _ in
+                guard let self else {
+                    return
                 }
-                .store(in: &c)
-
-            if identifier == .visible {
-                appState.settings.general.$showIceIcon
-                    .combineLatest(statusItem.publisher(for: \.isVisible))
-                    .removeDuplicates()
-                    .receive(on: DispatchQueue.main)
-                    .sink { [weak self] shouldShow, _ in
-                        guard let self else {
-                            return
-                        }
-                        if shouldShow {
-                            addToMenuBar()
-                        } else {
-                            removeFromMenuBar()
-                        }
-                    }
-                    .store(in: &c)
-
-                appState.settings.general.$iceIcon
-                    .combineLatest(appState.settings.general.$customIceIconIsTemplate)
-                    .removeDuplicates()
-                    .receive(on: DispatchQueue.main)
-                    .sink { [weak self] _ in
-                        self?.updateStatusItem()
-                    }
-                    .store(in: &c)
+                if shouldShow {
+                    addToMenuBar()
+                } else {
+                    removeFromMenuBar()
+                }
             }
+            .store(in: &c)
 
-            if identifier == .alwaysHidden {
-                appState.settings.advanced.$enableAlwaysHiddenSection
-                    .combineLatest(statusItem.publisher(for: \.isVisible))
-                    .removeDuplicates()
-                    .receive(on: DispatchQueue.main)
-                    .sink { [weak self] shouldEnable, _ in
-                        guard let self else {
-                            return
-                        }
-                        if shouldEnable {
-                            addToMenuBar()
-                        } else {
-                            removeFromMenuBar()
-                        }
-                    }
-                    .store(in: &c)
+        appState.settings.general.$iceIcon
+            .combineLatest(appState.settings.general.$customIceIconIsTemplate)
+            .removeDuplicates { $0 == $1 }
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                self?.updateStatusItem()
             }
-
-            if isSectionDivider {
-                appState.settings.advanced.$sectionDividerStyle
-                    .removeDuplicates()
-                    .receive(on: DispatchQueue.main)
-                    .sink { [weak self] _ in
-                        self?.updateStatusItem()
-                    }
-                    .store(in: &c)
-            }
-        }
+            .store(in: &c)
 
         cancellables = c
+    }
+
+    /// Enables or disables the hotkey of the control item's section.
+    private func updateHotkey(isEnabled: Bool) {
+        guard let hotkey = appState?.menuBarManager.section(withName: sectionName)?.hotkey else {
+            return
+        }
+        if isEnabled {
+            hotkey.enable()
+        } else {
+            hotkey.disable()
+        }
     }
 
     /// Updates the appearance of the status item using the current hiding state.
     private func updateStatusItem() {
         guard
             let appState,
-            let button = statusItem.button
+            let button = statusItem?.button
         else {
             return
         }
 
-        button.font = NSFont.boldSystemFont(ofSize: NSFont.systemFontSize)
-        button.title = ""
-        button.image = nil
+        let icon = appState.settings.general.iceIcon
 
-        switch identifier {
-        case .visible:
-            updateStatusItemVisibility(true)
-            button.appearsDisabled = false
-
-            let icon = appState.settings.general.iceIcon
-
-            // We can usually just create the image directly from the icon.
-            var image = switch state {
-            case .showSection: icon.visible.nsImage(for: appState)
-            case .hideSection: icon.hidden.nsImage(for: appState)
-            }
-
-            if
-                case .custom = icon.name,
-                let originalImage = image
-            {
-                // Custom icons need to be resized to fit inside the button.
-                let originalWidth = originalImage.size.width
-                let originalHeight = originalImage.size.height
-                let ratio = max(originalWidth / 25, originalHeight / 17)
-                let newSize = CGSize(width: originalWidth / ratio, height: originalHeight / ratio)
-                image = originalImage.resized(to: newSize)
-            }
-
-            button.image = image
-        case .hidden, .alwaysHidden:
-            switch state {
-            case .showSection:
-                switch appState.settings.advanced.sectionDividerStyle {
-                case .noDivider:
-                    updateStatusItemVisibility(false)
-                    button.appearsDisabled = true
-                    button.isHighlighted = false
-
-                    if appState.isDraggingMenuBarItem && appState.settings.advanced.showAllSectionsOnUserDrag {
-                        // We still want a subtle marker between sections.
-                        button.title = "|"
-                    }
-                case .chevron:
-                    updateStatusItemVisibility(true)
-                    button.appearsDisabled = false
-
-                    button.image = switch identifier {
-                    case .hidden:
-                        ControlItemImage.builtin(.chevronLarge).nsImage(for: appState)
-                    case .alwaysHidden:
-                        ControlItemImage.builtin(.chevronSmall).nsImage(for: appState)
-                    case .visible: nil
-                    }
-                }
-            case .hideSection:
-                updateStatusItemVisibility(true)
-                button.appearsDisabled = true
-                button.isHighlighted = false
-            }
-        }
-    }
-
-    /// Updates the visibility of the status item.
-    ///
-    /// The hidden and always-hidden control items must always be present in
-    /// the menu bar, as we use their positions to determine the items in each
-    /// section. Setting `statusItem.isVisible` to `false` completely removes
-    /// the item. Instead, we toggle the width constraint on the item's content
-    /// view, update the item's length, then adjust the content size of the
-    /// item's window if needed.
-    private func updateStatusItemVisibility(_ isVisible: Bool) {
-        guard let appState else {
-            return
+        // We can usually just create the image directly from the icon.
+        var image = switch state {
+        case .showSection: icon.visible.nsImage(for: appState)
+        case .hideSection: icon.hidden.nsImage(for: appState)
         }
 
-        if isVisible {
-            constraint?.isActive = true
-            statusItem.length = identifier.length(for: state)
-        } else {
-            let showOnDrag = appState.settings.advanced.showAllSectionsOnUserDrag
-            let isDragging = appState.isDraggingMenuBarItem
-
-            let shouldShow = showOnDrag && isDragging
-
-            constraint?.isActive = false
-            statusItem.length = shouldShow ? 3 : 0
-
-            if let window {
-                let size = withMutableCopy(of: window.frame.size) { $0.width = shouldShow ? 3 : 1 }
-                window.setContentSize(size)
-            }
+        if
+            case .custom = icon.name,
+            let originalImage = image
+        {
+            // Custom icons need to be resized to fit inside the button.
+            let originalWidth = originalImage.size.width
+            let originalHeight = originalImage.size.height
+            let ratio = max(originalWidth / 25, originalHeight / 17)
+            let newSize = CGSize(width: originalWidth / ratio, height: originalHeight / ratio)
+            image = originalImage.resized(to: newSize)
         }
+
+        button.image = image
+        button.setAccessibilityLabel(Constants.displayName)
     }
 
     /// Adds the control item to the menu bar.
     private func addToMenuBar() {
-        guard !isAddedToMenuBar else {
+        guard let statusItem, !statusItem.isVisible else {
             return
         }
         statusItem.isVisible = true
@@ -439,7 +281,7 @@ final class ControlItem {
 
     /// Removes the control item from the menu bar.
     private func removeFromMenuBar() {
-        guard isAddedToMenuBar else {
+        guard let statusItem, statusItem.isVisible else {
             return
         }
         // Setting `statusItem.isVisible` to `false` has the unwanted side
@@ -452,15 +294,15 @@ final class ControlItem {
 
     /// Performs the control item's action.
     @objc private func performAction() {
-        guard
-            let menuBarManager = appState?.menuBarManager,
-            let event = NSApp.currentEvent
-        else {
+        guard let menuBarManager = appState?.menuBarManager else {
             return
         }
 
-        switch event.type {
-        case .leftMouseDown:
+        // There is no event if the action comes from an assistive app.
+        switch NSApp.currentEvent?.type {
+        case .rightMouseUp:
+            showMenu()
+        default:
             let modifierFlags = NSEvent.modifierFlags
 
             // Running this from a Task seems to improve the visual
@@ -487,23 +329,19 @@ final class ControlItem {
                     section.toggle()
                 }
             }
-        case .rightMouseUp:
-            showMenu()
-        default:
-            return
         }
     }
 
     /// Creates a menu to show under the control item.
     private func createMenu(with appState: AppState) -> NSMenu {
-        func hotkey(withAction action: HotkeyAction) -> Hotkey? {
+        func hotkey(withAction action: BuiltinHotkeyAction) -> Hotkey? {
             appState.settings.hotkeys.hotkey(withAction: action)
         }
 
-        let menu = NSMenu(title: "Ice")
+        let menu = NSMenu(title: Constants.displayName)
 
         let settingsItem = NSMenuItem(
-            title: "Ice Settings…",
+            title: "\(Constants.displayName) Settings…",
             action: #selector(AppDelegate.openSettingsWindow),
             keyEquivalent: ","
         )
@@ -554,6 +392,19 @@ final class ControlItem {
             menu.addItem(item)
         }
 
+        let profiles = appState.layoutStore.library.profiles
+        if profiles.count > 1 {
+            menu.addItem(.separator())
+            menu.addItem(.sectionHeader(title: "Profiles"))
+            for profile in profiles {
+                let item = NSMenuItem(title: profile.name, action: #selector(selectProfile), keyEquivalent: "")
+                item.state = profile.id == appState.layoutStore.activeProfile.id ? .on : .off
+                item.target = self
+                item.representedObject = profile.id
+                menu.addItem(item)
+            }
+        }
+
         menu.addItem(.separator())
 
         let checkForUpdatesItem = NSMenuItem(
@@ -567,7 +418,7 @@ final class ControlItem {
         menu.addItem(.separator())
 
         let quitItem = NSMenuItem(
-            title: "Quit Ice",
+            title: "Quit \(Constants.displayName)",
             action: #selector(NSApp.terminate),
             keyEquivalent: "q"
         )
@@ -583,7 +434,7 @@ final class ControlItem {
             return
         }
         let menu = createMenu(with: appState)
-        statusItem.showMenu(menu)
+        statusItem?.showMenu(menu)
     }
 
     /// Toggles the menu bar section associated with the given menu item.
@@ -592,6 +443,14 @@ final class ControlItem {
             return
         }
         section.toggle()
+    }
+
+    /// Switches to the profile associated with the given menu item.
+    @objc private func selectProfile(for menuItem: NSMenuItem) {
+        guard let id = menuItem.representedObject as? UUID else {
+            return
+        }
+        appState?.layoutStore.selectProfile(id)
     }
 
     /// Opens the menu bar search panel.
@@ -641,17 +500,9 @@ enum ControlItemDefaults {
     fileprivate static func preflightSetup(for controlItem: ControlItem) {
         let autosaveName = controlItem.identifier.rawValue
 
-        // Visible and hidden control items should be added before
-        // existing items in the status bar.
+        // The icon should be added before existing items in the menu bar.
         if ControlItemDefaults[.preferredPosition, autosaveName] == nil {
-            switch controlItem.identifier {
-            case .visible:
-                ControlItemDefaults[.preferredPosition, autosaveName] = 0
-            case .hidden:
-                ControlItemDefaults[.preferredPosition, autosaveName] = 1
-            case .alwaysHidden:
-                break
-            }
+            ControlItemDefaults[.preferredPosition, autosaveName] = 0
         }
 
         // The control item should be visible by default. We change
@@ -659,10 +510,7 @@ enum ControlItemDefaults {
         if ControlItemDefaults[.visible, autosaveName] == nil {
             ControlItemDefaults[.visible, autosaveName] = true
         }
-        if
-            #available(macOS 26.0, *),
-            ControlItemDefaults[.visibleCC, autosaveName] == nil
-        {
+        if ControlItemDefaults[.visibleCC, autosaveName] == nil {
             ControlItemDefaults[.visibleCC, autosaveName] = true
         }
     }

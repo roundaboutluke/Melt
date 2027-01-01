@@ -30,7 +30,7 @@ final class IceBarPanel: NSPanel {
             backing: .buffered,
             defer: false
         )
-        self.title = "Ice Bar"
+        self.title = "\(Constants.displayName) Bar"
         self.titlebarAppearsTransparent = true
         self.isMovableByWindowBackground = true
         self.allowsToolTipsWhenApplicationIsInactive = true
@@ -74,24 +74,16 @@ final class IceBarPanel: NSPanel {
             }
             .store(in: &c)
 
-        if let controlItem = appState?.menuBarManager.controlItem(withName: .hidden) {
-            // Use the hidden control item's frame to determine if the menu bar
-            // is hidden. Hide the panel if so.
+        if let controlItem = appState?.menuBarManager.controlItem(withName: .visible) {
+            // Use the frame of the app's icon to determine if the menu bar is
+            // hidden. Hide the panel if so.
             controlItem.$frame
                 .combineLatest(controlItem.$screen)
                 .throttle(for: 0.1, scheduler: DispatchQueue.main, latest: true)
-                .sink { [weak self] (frame, screen) in
-                    guard let self else {
+                .sink { [weak self, weak controlItem] (frame, screen) in
+                    guard let self, isVisible, controlItem?.isAddedToMenuBar == true, let frame, let screen else {
                         return
                     }
-
-                    guard let frame, let screen else {
-                        hide()
-                        return
-                    }
-
-                    // Icon is not vertically visible. We can infer that the
-                    // menu bar is hidden.
                     if frame.maxY > screen.frame.maxY {
                         hide()
                     }
@@ -141,10 +133,7 @@ final class IceBarPanel: NSPanel {
 
                 guard
                     lowerBound <= upperBound,
-                    let controlItem = appState.itemManager.itemCache.managedItems.first(matching: .visibleControlItem),
-                    // Bridging API is more reliable than controlItem.frame in some
-                    // cases (like if the item is offscreen).
-                    let itemBounds = Bridging.getWindowBounds(for: controlItem.windowID)
+                    let itemBounds = appState.itemManager.itemCache.managedItems.first(matching: .visibleControlItem)?.bounds
                 else {
                     return originForRightOfScreen
                 }
@@ -169,7 +158,7 @@ final class IceBarPanel: NSPanel {
         currentSection = section
 
         let cacheTask = Task(timeout: .seconds(1)) {
-            await appState.itemManager.cacheItemsIfNeeded()
+            await appState.itemManager.cacheItems()
             await appState.imageCache.updateCache()
         }
 
@@ -194,7 +183,12 @@ final class IceBarPanel: NSPanel {
         // Color manager handles frame changes automatically, but does so on
         // the main queue, so we need to update manually once before showing
         // the panel to prevent the color from flashing.
-        colorManager.updateAllProperties(with: frame, screen: screen)
+        await colorManager.updateAllProperties(with: frame, screen: screen)
+
+        // The section may have been hidden again in the meantime.
+        guard currentSection == section else {
+            return
+        }
 
         orderFrontRegardless()
     }
@@ -271,7 +265,7 @@ private struct IceBarContentView: View {
     let section: MenuBarSection.Name
 
     private var items: [MenuBarItem] {
-        itemManager.itemCache.managedItems(for: section)
+        itemManager.itemCache[section]
     }
 
     private var configuration: MenuBarAppearanceConfigurationV2 {
@@ -342,39 +336,20 @@ private struct IceBarContentView: View {
 
     @ViewBuilder
     private var content: some View {
-        if !ScreenCapture.cachedCheckPermissions() {
-            HStack {
-                Text("The Ice Bar requires screen recording permissions.")
-
-                Button {
-                    menuBarManager.section(withName: section)?.hide()
-                    appState.navigationState.settingsNavigationIdentifier = .advanced
-                    appState.activate(withPolicy: .regular)
-                    appState.openWindow(.settings)
-                } label: {
-                    Text("Open Ice Settings")
-                }
-                .buttonStyle(.plain)
-                .foregroundStyle(.link)
-            }
-            .padding(.horizontal, 10)
-        } else if menuBarManager.isMenuBarHiddenBySystemUserDefaults {
-            Text("Ice cannot display menu bar items for automatically hidden menu bars")
-                .padding(.horizontal, 10)
-        } else if itemManager.itemCache.managedItems.isEmpty {
+        if itemManager.itemCache.managedItems.isEmpty {
             HStack {
                 Text("Loading menu bar items…")
                 ProgressView()
                     .controlSize(.small)
             }
             .padding(.horizontal, 10)
-        } else if imageCache.cacheFailed(for: section) {
-            Text("Unable to display menu bar items")
+        } else if items.isEmpty {
+            Text("There are no items in this section")
                 .padding(.horizontal, 10)
         } else {
             ScrollView(.horizontal) {
                 HStack(spacing: 0) {
-                    ForEach(items, id: \.windowID) { item in
+                    ForEach(items, id: \.tag) { item in
                         IceBarItemView(
                             imageCache: imageCache,
                             itemManager: itemManager,
@@ -405,7 +380,7 @@ private struct IceBarItemView: View {
     let item: MenuBarItem
     let section: MenuBarSection.Name
 
-    private var leftClickAction: () -> Void {
+    private func action(with button: CGMouseButton) -> () -> Void {
         return { [weak itemManager, weak menuBarManager] in
             guard let itemManager, let menuBarManager else {
                 return
@@ -413,54 +388,29 @@ private struct IceBarItemView: View {
             menuBarManager.section(withName: section)?.hide()
             Task {
                 try await Task.sleep(for: .milliseconds(25))
-                if Bridging.isWindowOnScreen(item.windowID) {
-                    try await itemManager.click(item: item, with: .left)
-                } else {
-                    await itemManager.temporarilyShow(item: item, clickingWith: .left)
-                }
+                await itemManager.activate(item, with: button)
             }
         }
-    }
-
-    private var rightClickAction: () -> Void {
-        return { [weak itemManager, weak menuBarManager] in
-            guard let itemManager, let menuBarManager else {
-                return
-            }
-            menuBarManager.section(withName: section)?.hide()
-            Task {
-                try await Task.sleep(for: .milliseconds(25))
-                if Bridging.isWindowOnScreen(item.windowID) {
-                    try await itemManager.click(item: item, with: .right)
-                } else {
-                    await itemManager.temporarilyShow(item: item, clickingWith: .right)
-                }
-            }
-        }
-    }
-
-    private var image: NSImage? {
-        guard let cachedImage = imageCache.images[item.tag] else {
-            return nil
-        }
-        return cachedImage.nsImage
     }
 
     var body: some View {
-        if let image {
-            Image(nsImage: image)
-                .contentShape(Rectangle())
-                .overlay {
-                    IceBarItemClickView(
-                        item: item,
-                        leftClickAction: leftClickAction,
-                        rightClickAction: rightClickAction
-                    )
-                }
-                .accessibilityLabel(item.displayName)
-                .accessibilityAction(named: "left click", leftClickAction)
-                .accessibilityAction(named: "right click", rightClickAction)
-        }
+        Image(nsImage: imageCache.image(for: item))
+            // Pictures already contain the space around the item.
+            .padding(.horizontal, imageCache.images[item.tag] == nil ? 7 : 0)
+            .frame(maxHeight: .infinity)
+            .contentShape(Rectangle())
+            .overlay {
+                IceBarItemClickView(
+                    item: item,
+                    leftClickAction: action(with: .left),
+                    rightClickAction: action(with: .right)
+                )
+            }
+            .accessibilityElement()
+            .accessibilityAddTraits(.isButton)
+            .accessibilityLabel(item.displayName)
+            .accessibilityAction(named: "left click", action(with: .left))
+            .accessibilityAction(named: "right click", action(with: .right))
     }
 }
 

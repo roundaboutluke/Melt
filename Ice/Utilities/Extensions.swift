@@ -545,17 +545,19 @@ extension NSScreen {
 
     /// Returns the height of the menu bar on this screen.
     func getMenuBarHeight() -> CGFloat? {
-        let menuBarWindow = WindowInfo.menuBarWindow(for: displayID)
-        return menuBarWindow?.bounds.height
+        if let window = WindowInfo.menuBarWindow(for: displayID) {
+            return window.bounds.height
+        }
+        let height = frame.maxY - visibleFrame.maxY
+        return height > 0 ? height : NSStatusBar.system.thickness
     }
 
     /// Returns the frame of the application menu on this screen.
     func getApplicationMenuFrame() -> CGRect? {
-        let displayBounds = CGDisplayBounds(displayID)
-
         guard
-            let menuBar = AXHelpers.element(at: displayBounds.origin),
-            AXHelpers.role(for: menuBar) == .menuBar
+            let owner = NSWorkspace.shared.menuBarOwningApplication,
+            let application = AXHelpers.application(for: owner),
+            let menuBar = AXHelpers.menuBar(for: application)
         else {
             return nil
         }

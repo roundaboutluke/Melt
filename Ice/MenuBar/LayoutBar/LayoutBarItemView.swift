@@ -31,15 +31,27 @@ final class LayoutBarItemView: NSView {
     /// A Boolean value that indicates whether the item view is currently inside a container.
     var hasContainer = false
 
+    /// The container that a dragging session started in.
+    private weak var sourceContainer: LayoutBarContainer?
+
     /// The image displayed inside the view.
-    private var cachedImage: MenuBarItemImageCache.CapturedImage? {
+    private var image: NSImage? {
         didSet {
-            if let image = cachedImage {
-                setFrameSize(image.scaledSize)
-            } else {
-                setFrameSize(.zero)
-            }
             needsDisplay = true
+        }
+    }
+
+    /// The image, in a color that is legible on the view's background.
+    private var displayedImage: NSImage? {
+        guard let image, image.isTemplate else {
+            return image
+        }
+        let isBright = appState?.menuBarManager.averageColorInfo?.isBright == true
+        return NSImage(size: image.size, flipped: false) { rect in
+            image.draw(in: rect)
+            (isBright ? NSColor.black : .white).set()
+            rect.fill(using: .sourceAtop)
+            return true
         }
     }
 
@@ -69,7 +81,7 @@ final class LayoutBarItemView: NSView {
         unregisterDraggedTypes()
 
         self.toolTip = item.displayName
-        self.isEnabled = item.isMovable
+        self.isEnabled = item.isMovable || item.canBeHidden
 
         configureCancellables()
     }
@@ -84,11 +96,17 @@ final class LayoutBarItemView: NSView {
 
         if let appState {
             appState.imageCache.$images
-                .sink { [weak self] images in
-                    guard let self, let cachedImage = images[item.tag] else {
+                .map { [item] in $0[item.tag] }
+                .removeDuplicates()
+                .sink { [weak self] captured in
+                    guard let self else {
                         return
                     }
-                    self.cachedImage = cachedImage
+                    let image = captured?.nsImage ?? item.fallbackImage
+                    // Pictures already contain the space around the item.
+                    let padding: CGFloat = captured == nil ? 7 : 0
+                    setFrameSize(CGSize(width: image.size.width + padding * 2, height: max(image.size.height, 24)))
+                    self.image = image
                 }
                 .store(in: &c)
         }
@@ -113,12 +131,20 @@ final class LayoutBarItemView: NSView {
 
     override func draw(_ dirtyRect: NSRect) {
         if !isDraggingPlaceholder {
-            cachedImage?.nsImage.draw(
-                in: bounds,
-                from: .zero,
-                operation: .sourceOver,
-                fraction: isEnabled ? 1.0 : 0.67
-            )
+            if let image = displayedImage {
+                let size = image.size
+                image.draw(
+                    in: CGRect(
+                        x: bounds.midX - size.width / 2,
+                        y: bounds.midY - size.height / 2,
+                        width: size.width,
+                        height: size.height
+                    ),
+                    from: .zero,
+                    operation: .sourceOver,
+                    fraction: isEnabled ? 1.0 : 0.67
+                )
+            }
             if Bridging.isProcessUnresponsive(item.ownerPID) {
                 let warningImage = NSImage.warning
                 let width: CGFloat = 15
@@ -158,8 +184,20 @@ final class LayoutBarItemView: NSView {
         let pasteboardItem = NSPasteboardItem()
         pasteboardItem.setData(Data(), forType: .layoutBarItem)
 
+        let dragImage = NSImage(size: bounds.size, flipped: false) { [displayedImage] rect in
+            if let displayedImage {
+                let size = displayedImage.size
+                displayedImage.draw(in: CGRect(
+                    x: rect.midX - size.width / 2,
+                    y: rect.midY - size.height / 2,
+                    width: size.width,
+                    height: size.height
+                ))
+            }
+            return true
+        }
         let draggingItem = NSDraggingItem(pasteboardWriter: pasteboardItem)
-        draggingItem.setDraggingFrame(bounds, contents: cachedImage?.nsImage)
+        draggingItem.setDraggingFrame(bounds, contents: dragImage)
 
         beginDraggingSession(with: [draggingItem], event: event, source: self)
     }
@@ -176,6 +214,7 @@ extension LayoutBarItemView: NSDraggingSource {
         // aren't arranged during a dragging session
         if let container = superview as? LayoutBarContainer {
             container.canSetArrangedViews = false
+            sourceContainer = container
         }
 
         // prevent the dragging image from animating back to its original location
@@ -191,6 +230,13 @@ extension LayoutBarItemView: NSDraggingSource {
         defer {
             // always remove container info at the end of a session
             oldContainerInfo = nil
+            if operation == [] {
+                sourceContainer?.finishDrag()
+            } else {
+                // The item manager takes it from here.
+                sourceContainer?.canSetArrangedViews = true
+            }
+            sourceContainer = nil
         }
 
         // since the session's `animatesToStartingPositionsOnCancelOrFail` property was

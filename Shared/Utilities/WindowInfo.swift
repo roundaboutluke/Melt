@@ -103,14 +103,6 @@ extension WindowInfo {
         createWindows(from: Bridging.getWindowList(option: option))
     }
 
-    /// Creates a list of windows for the elements in the menu bar
-    /// using the given options.
-    ///
-    /// - Parameter option: Options that filter the returned list.
-    ///   Pass an empty option set to return all available windows.
-    static func createMenuBarWindows(option: Bridging.MenuBarWindowListOption = []) -> [WindowInfo] {
-        createWindows(from: Bridging.getMenuBarWindowList(option: option))
-    }
 }
 
 // MARK: - Specific Windows
@@ -121,8 +113,8 @@ extension WindowInfo {
     static func wallpaperWindow(from windows: [WindowInfo], for display: CGDirectDisplayID) -> WindowInfo? {
         let displayBounds = CGDisplayBounds(display)
         return windows.first { window in
-            // Wallpaper window belongs to the Dock process.
-            window.owningApplication?.bundleIdentifier == "com.apple.dock" &&
+            // Wallpaper window belongs to the WindowManager process.
+            window.owningApplication?.bundleIdentifier == "com.apple.WindowManager" &&
             window.title?.hasPrefix("Wallpaper") == true &&
             displayBounds.contains(window.bounds)
         }
@@ -144,14 +136,26 @@ extension WindowInfo {
             window.isWindowServerWindow &&
             window.isOnScreen &&
             window.layer == kCGMainMenuWindowLevel &&
-            window.title == "Menubar" &&
-            displayBounds.contains(window.bounds)
+            // The title is missing without screen recording permissions.
+            [nil, "Menubar"].contains(window.title) &&
+            window.bounds.origin == displayBounds.origin &&
+            window.bounds.width == displayBounds.width
         }
     }
 
     /// Creates and returns the menu bar window for the given display.
     static func menuBarWindow(for display: CGDirectDisplayID) -> WindowInfo? {
-        menuBarWindow(from: createMenuBarWindows(option: .onScreen), for: display)
+        menuBarWindow(from: createWindows(option: .onScreen), for: display)
+    }
+
+    /// Returns the window that the items in the menu bar are drawn in.
+    static func menuBarAgentWindow(for display: CGDirectDisplayID) -> WindowInfo? {
+        let displayBounds = CGDisplayBounds(display)
+        return createWindows().first { window in
+            window.owningApplication?.bundleIdentifier == "com.apple.MenuBarAgent" &&
+            window.layer == kCGMainMenuWindowLevel &&
+            displayBounds.contains(window.bounds)
+        }
     }
 }
 

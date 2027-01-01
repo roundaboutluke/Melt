@@ -16,6 +16,9 @@ final class AppState: ObservableObject {
     /// A Boolean value that indicates whether the user is dragging a menu bar item.
     @Published private(set) var isDraggingMenuBarItem = false
 
+    /// A Boolean value that indicates whether setup has finished.
+    private(set) var isReady = false
+
     /// Model for the app's settings.
     let settings = AppSettings()
 
@@ -33,6 +36,12 @@ final class AppState: ObservableObject {
 
     /// Manager for menu bar item spacing.
     let spacingManager = MenuBarItemSpacingManager()
+
+    /// The user's profiles and triggers.
+    let layoutStore = LayoutStore()
+
+    /// Manager for spacers.
+    let spacerManager = SpacerManager()
 
     /// Manager for menu bar items.
     let itemManager = MenuBarItemManager()
@@ -59,12 +68,10 @@ final class AppState: ObservableObject {
     private lazy var setupTask = Task {
         permissions.stopAllChecks()
 
+        layoutStore.performSetup()
         settings.performSetup(with: self)
         menuBarManager.performSetup(with: self)
-
-        if #available(macOS 26.0, *) {
-            await MenuBarItemService.Connection.shared.start()
-        }
+        spacerManager.performSetup()
 
         appearanceManager.performSetup(with: self)
         hidEventManager.performSetup(with: self)
@@ -74,6 +81,7 @@ final class AppState: ObservableObject {
         userNotificationManager.performSetup(with: self)
 
         configureCancellables()
+        isReady = true
     }
 
     /// Performs app state setup.
@@ -154,23 +162,6 @@ final class AppState: ObservableObject {
                 self?.isDraggingMenuBarItem = isDragging
             }
             .store(in: &c)
-
-        Publishers.CombineLatest(
-            navigationState.$isAppFrontmost,
-            navigationState.$isSettingsPresented
-        )
-        .map { $0 && $1 }
-        .throttle(for: 0.1, scheduler: DispatchQueue.main, latest: true)
-        .merge(with: Just(true).delay(for: 1, scheduler: DispatchQueue.main))
-        .sink { [weak self] shouldUpdate in
-            guard let self, shouldUpdate else {
-                return
-            }
-            Task {
-                await self.imageCache.updateCacheWithoutChecks(sections: MenuBarSection.Name.allCases)
-            }
-        }
-        .store(in: &c)
 
         menuBarManager.objectWillChange
             .sink { [weak self] in

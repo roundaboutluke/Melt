@@ -6,6 +6,7 @@
 import Combine
 import SwiftUI
 
+@MainActor
 final class IceBarColorManager: ObservableObject {
     @Published private(set) var colorInfo: MenuBarAverageColorInfo?
 
@@ -34,7 +35,9 @@ final class IceBarColorManager: ObservableObject {
                     else {
                         return
                     }
-                    updateWindowImage(for: screen)
+                    Task {
+                        await self.updateWindowImage(for: screen)
+                    }
                 }
                 .store(in: &c)
 
@@ -96,10 +99,12 @@ final class IceBarColorManager: ObservableObject {
                 else {
                     return
                 }
-                updateWindowImage(for: screen)
-                if iceBarPanel.isVisible {
-                    withAnimation {
-                        self.updateColorInfo(with: iceBarPanel.frame, screen: screen)
+                Task {
+                    await self.updateWindowImage(for: screen)
+                    if iceBarPanel.isVisible {
+                        withAnimation {
+                            self.updateColorInfo(with: iceBarPanel.frame, screen: screen)
+                        }
                     }
                 }
             }
@@ -109,26 +114,10 @@ final class IceBarColorManager: ObservableObject {
         cancellables = c
     }
 
-    private func updateWindowImage(for screen: NSScreen) {
-        let windows = WindowInfo.createWindows(option: .onScreen)
-        let displayID = screen.displayID
-
-        guard
-            let menuBarWindow = WindowInfo.menuBarWindow(from: windows, for: displayID),
-            let wallpaperWindow = WindowInfo.wallpaperWindow(from: windows, for: displayID)
-        else {
-            return
+    private func updateWindowImage(for screen: NSScreen) async {
+        if let image = await ScreenCapture.captureMenuBarBackground(of: screen.displayID) {
+            windowImage = image
         }
-
-        guard let image = ScreenCapture.captureWindows(
-            with: [menuBarWindow.windowID, wallpaperWindow.windowID],
-            screenBounds: withMutableCopy(of: wallpaperWindow.bounds) { $0.size.height = 1 },
-            option: .nominalResolution
-        ) else {
-            return
-        }
-
-        windowImage = image
     }
 
     private func updateColorInfo(with frame: CGRect, screen: NSScreen) {
@@ -157,8 +146,8 @@ final class IceBarColorManager: ObservableObject {
         colorInfo = MenuBarAverageColorInfo(color: averageColor, source: .menuBarWindow)
     }
 
-    func updateAllProperties(with frame: CGRect, screen: NSScreen) {
-        updateWindowImage(for: screen)
+    func updateAllProperties(with frame: CGRect, screen: NSScreen) async {
+        await updateWindowImage(for: screen)
         updateColorInfo(with: frame, screen: screen)
     }
 }

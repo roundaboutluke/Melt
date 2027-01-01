@@ -90,25 +90,15 @@ final class MenuBarManager: ObservableObject {
             }
             .store(in: &c)
 
-        if
-            let hiddenSection = section(withName: .alwaysHidden),
-            let window = hiddenSection.controlItem.window
-        {
-            window.publisher(for: \.frame)
-                .map { $0.origin.y }
-                .removeDuplicates()
-                .receive(on: DispatchQueue.main)
-                .sink { [weak self] _ in
-                    guard
-                        let self,
-                        let isMenuBarHidden = Defaults.globalDomain["_HIHideMenuBar"] as? Bool
-                    else {
-                        return
-                    }
-                    isMenuBarHiddenBySystemUserDefaults = isMenuBarHidden
+        $isMenuBarHiddenBySystem
+            .discardMerge(Timer.publish(every: 5, on: .main, in: .default).autoconnect())
+            .sink { [weak self] in
+                let isHidden = Defaults.globalDomain["_HIHideMenuBar"] as? Bool ?? false
+                if let self, isMenuBarHiddenBySystemUserDefaults != isHidden {
+                    isMenuBarHiddenBySystemUserDefaults = isHidden
                 }
-                .store(in: &c)
-        }
+            }
+            .store(in: &c)
 
         // Handle the `focusedApp` rehide strategy.
         NSWorkspace.shared.publisher(for: \.frontmostApplication)
@@ -181,24 +171,10 @@ final class MenuBarManager: ObservableObject {
                     }
 
                     Task {
-                        // Get all items.
-                        var items = await MenuBarItem.getMenuBarItems(on: screen.displayID, option: .activeSpace)
-
-                        // Filter the items down according to the currently enabled/shown sections.
-                        if
-                            let alwaysHiddenSection = self.section(withName: .alwaysHidden),
-                            alwaysHiddenSection.isEnabled
-                        {
-                            if alwaysHiddenSection.controlItem.state == .hideSection {
-                                if let alwaysHiddenControlItem = items.firstIndex(matching: .alwaysHiddenControlItem).map({ items.remove(at: $0) }) {
-                                    items.trimPrefix { $0.bounds.maxX <= alwaysHiddenControlItem.bounds.minX }
-                                }
-                            }
-                        } else {
-                            if let hiddenControlItem = items.firstIndex(matching: .hiddenControlItem).map({ items.remove(at: $0) }) {
-                                items.trimPrefix { $0.bounds.maxX <= hiddenControlItem.bounds.minX }
-                            }
-                        }
+                        // Let the menu bar settle, then get the items.
+                        try? await Task.sleep(for: .milliseconds(150))
+                        await appState.itemManager.cacheItems()
+                        let items = appState.itemManager.itemCache.managedItems.filter(\.isOnScreen)
 
                         // Get the leftmost item on the screen.
                         guard let leftmostItem = items.min(by: { $0.bounds.minX < $1.bounds.minX }) else {
@@ -231,31 +207,17 @@ final class MenuBarManager: ObservableObject {
             return
         }
 
-        let windows = WindowInfo.createWindows(option: .onScreen)
-        let displayID = screen.displayID
-
-        guard
-            let menuBarWindow = WindowInfo.menuBarWindow(from: windows, for: displayID),
-            let wallpaperWindow = WindowInfo.wallpaperWindow(from: windows, for: displayID)
-        else {
-            return
-        }
-
-        guard
-            let image = ScreenCapture.captureWindows(
-                with: [menuBarWindow.windowID, wallpaperWindow.windowID],
-                screenBounds: withMutableCopy(of: wallpaperWindow.bounds) { $0.size.height = 1 },
-                option: .nominalResolution
-            ),
-            let color = image.averageColor(option: .ignoreAlpha)
-        else {
-            return
-        }
-
-        let info = MenuBarAverageColorInfo(color: color, source: .menuBarWindow)
-
-        if averageColorInfo != info {
-            averageColorInfo = info
+        Task {
+            guard
+                let image = await ScreenCapture.captureMenuBarBackground(of: screen.displayID),
+                let color = image.averageColor(option: .ignoreAlpha)
+            else {
+                return
+            }
+            let info = MenuBarAverageColorInfo(color: color, source: .menuBarWindow)
+            if averageColorInfo != info {
+                averageColorInfo = info
+            }
         }
     }
 
@@ -264,16 +226,18 @@ final class MenuBarManager: ObservableObject {
     func hasValidMenuBar(in windows: [WindowInfo], for display: CGDirectDisplayID) -> Bool {
         guard
             let window = WindowInfo.menuBarWindow(from: windows, for: display),
-            let element = AXHelpers.element(at: window.bounds.origin)
+            let element = AXHelpers.element(at: window.bounds.origin),
+            let pid = AXHelpers.pid(of: element)
         else {
             return false
         }
-        return AXHelpers.role(for: element) == .menuBar
+        // The menu bar is covered by a transparent window that contains the items.
+        return NSRunningApplication(processIdentifier: pid)?.bundleIdentifier == MenuBarReader.agentBundleID
     }
 
     /// Shows the secondary context menu.
     func showSecondaryContextMenu(at point: CGPoint) {
-        let menu = NSMenu(title: "Ice")
+        let menu = NSMenu(title: Constants.displayName)
 
         let editAppearanceItem = NSMenuItem(
             title: "Edit Menu Bar Appearance…",
@@ -286,7 +250,7 @@ final class MenuBarManager: ObservableObject {
         menu.addItem(.separator())
 
         let settingsItem = NSMenuItem(
-            title: "Ice Settings…",
+            title: "\(Constants.displayName) Settings…",
             action: #selector(AppDelegate.openSettingsWindow),
             keyEquivalent: ","
         )

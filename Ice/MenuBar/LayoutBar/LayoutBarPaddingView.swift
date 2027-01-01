@@ -63,61 +63,40 @@ final class LayoutBarPaddingView: NSView {
     }
 
     override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
-        defer {
-            DispatchQueue.main.async {
-                self.container.canSetArrangedViews = true
-            }
-        }
-
-        guard let draggingSource = sender.draggingSource as? LayoutBarItemView else {
+        guard
+            let source = sender.draggingSource as? LayoutBarItemView,
+            let index = arrangedViews.firstIndex(of: source)
+        else {
             return false
         }
 
-        if let index = arrangedViews.firstIndex(of: draggingSource) {
-            if arrangedViews.count == 1 {
-                Task {
-                    // dragging source is the only view in the layout bar, so we
-                    // need to find a target item
-                    let items = await MenuBarItem.getMenuBarItems(option: .activeSpace)
-                    let targetItem: MenuBarItem? = switch container.section {
-                    case .visible: nil // visible section always has more than 1 item
-                    case .hidden: items.first(matching: .hiddenControlItem)
-                    case .alwaysHidden: items.first(matching: .alwaysHiddenControlItem)
-                    }
-                    if let targetItem {
-                        move(item: draggingSource.item, to: .leftOfItem(targetItem))
-                    } else {
-                        Logger.default.error("No target item for layout bar drag")
-                    }
-                }
-            } else if arrangedViews.indices.contains(index + 1) {
-                // we have a view to the right of the dragging source
-                let targetItem = arrangedViews[index + 1].item
-                move(item: draggingSource.item, to: .leftOfItem(targetItem))
-            } else if arrangedViews.indices.contains(index - 1) {
-                // we have a view to the left of the dragging source
-                let targetItem = arrangedViews[index - 1].item
-                move(item: draggingSource.item, to: .rightOfItem(targetItem))
-            }
+        let destination: MenuBarItemManager.MoveDestination? = if arrangedViews.indices.contains(index + 1) {
+            .leftOfItem(arrangedViews[index + 1].item)
+        } else if arrangedViews.indices.contains(index - 1) {
+            .rightOfItem(arrangedViews[index - 1].item)
+        } else {
+            nil
         }
+        assign(source.item, at: destination)
 
         return true
     }
 
-    private func move(item: MenuBarItem, to destination: MenuBarItemManager.MoveDestination) {
+    private func assign(_ item: MenuBarItem, at destination: MenuBarItemManager.MoveDestination?) {
         guard let appState = container.appState else {
             return
         }
+        container.canSetArrangedViews = false
         Task {
-            try await Task.sleep(for: .milliseconds(25))
+            try? await Task.sleep(for: .milliseconds(25))
             do {
-                try await appState.itemManager.move(item: item, to: destination)
-                appState.itemManager.removeTemporarilyShownItemFromCache(with: item.tag)
+                try await appState.itemManager.assign(item, to: container.section, at: destination)
             } catch {
                 Logger.default.error("Error moving menu bar item: \(error, privacy: .public)")
                 let alert = NSAlert(error: error)
                 alert.runModal()
             }
+            container.finishDrag()
         }
     }
 }

@@ -50,6 +50,9 @@ final class HIDEventManager: ObservableObject {
         }
         switch event.type {
         case .leftMouseDown:
+            if let mouseLocation = MouseHelpers.locationCoreGraphics {
+                appState.itemManager.handleClockClick(at: mouseLocation)
+            }
             handleShowOnClick(appState: appState, screen: screen)
             handleSmartRehide(with: event, appState: appState, screen: screen)
         case .rightMouseDown:
@@ -129,12 +132,11 @@ final class HIDEventManager: ObservableObject {
     private func configureCancellables() {
         var c = Set<AnyCancellable>()
 
-        if let appState, let hiddenSection = appState.menuBarManager.section(withName: .hidden) {
+        if let appState, let visibleSection = appState.menuBarManager.section(withName: .visible) {
             // In fullscreen mode, the menu bar slides down from the top on hover. Observe the
-            // frame of the hidden section's control item, which we know will always be in the
-            // menu bar, and run the show-on-hover check when it changes.
+            // frame of the app's icon, and run the show-on-hover check when it changes.
             Publishers.CombineLatest3(
-                hiddenSection.controlItem.$frame,
+                visibleSection.controlItem.$frame,
                 appState.$activeSpace.map(\.isFullscreen),
                 appState.menuBarManager.$isMenuBarHiddenBySystem
             )
@@ -237,6 +239,7 @@ extension HIDEventManager {
         }
 
         let initialSpaceID = Bridging.getActiveSpaceID()
+        let mouseLocation = MouseHelpers.locationCoreGraphics
 
         Task {
             // Give the window under the mouse a chance to focus.
@@ -253,10 +256,10 @@ extension HIDEventManager {
 
             // Get the window that was clicked.
             guard
-                let mouseLocation = MouseHelpers.locationCoreGraphics,
+                let mouseLocation,
                 let windowUnderMouse = WindowInfo.createWindows(option: .onScreen)
                     .filter({ $0.layer < CGWindowLevelForKey(.cursorWindow) })
-                    .first(where: { $0.bounds.contains(mouseLocation) && $0.title?.isEmpty == false }),
+                    .first(where: { $0.bounds.contains(mouseLocation) && !$0.isWindowServerWindow }),
                 let owningApplication = windowUnderMouse.owningApplication
             else {
                 return
@@ -318,12 +321,6 @@ extension HIDEventManager {
         }
 
         isDraggingMenuBarItem = true
-
-        if appState.settings.advanced.showAllSectionsOnUserDrag {
-            for section in appState.menuBarManager.sections {
-                section.controlItem.state = .showSection
-            }
-        }
     }
 
     // MARK: Handle Show On Hover
@@ -456,14 +453,20 @@ extension HIDEventManager {
     /// A Boolean value that indicates whether the mouse pointer is within
     /// the bounds of the menu bar.
     func isMouseInsideMenuBar(appState: AppState, screen: NSScreen) -> Bool {
-        // Ice icon must be vertically visible. Otherwise, we can infer
-        // that the menu bar is hidden and the mouse is not inside.
-        guard
-            let iceIcon = appState.menuBarManager.controlItem(withName: .visible),
-            let iceIconFrame = iceIcon.frame,
-            iceIconFrame.maxY <= screen.frame.maxY,
-            let mouseLocation = MouseHelpers.locationAppKit
-        else {
+        guard let mouseLocation = MouseHelpers.locationAppKit else {
+            return false
+        }
+
+        let icon = appState.menuBarManager.controlItem(withName: .visible)
+        if let icon, icon.isAddedToMenuBar, let frame = icon.frame {
+            // The icon must be vertically visible. Otherwise, we can infer
+            // that the menu bar is hidden and the mouse is not inside.
+            guard frame.maxY <= screen.frame.maxY else {
+                return false
+            }
+        } else if appState.activeSpace.isFullscreen || appState.menuBarManager.isMenuBarHiddenBySystem {
+            // Without the icon, there's no way to tell if the menu bar is
+            // currently shown, so assume that it's not.
             return false
         }
 
@@ -494,13 +497,7 @@ extension HIDEventManager {
         guard let mouseLocation = MouseHelpers.locationCoreGraphics else {
             return false
         }
-        let windowIDs = Bridging.getMenuBarWindowList(option: [.onScreen, .activeSpace, .itemsOnly])
-        return windowIDs.contains { windowID in
-            guard let bounds = Bridging.getWindowBounds(for: windowID) else {
-                return false
-            }
-            return bounds.contains(mouseLocation)
-        }
+        return appState.itemManager.isItem(at: mouseLocation)
     }
 
     /// A Boolean value that indicates whether the mouse pointer is within

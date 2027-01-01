@@ -23,5 +23,17 @@ enum Constants {
     /// The app's display name.
     static let displayName = Bundle.main.displayName!
 
+    /// The URL of the project.
+    static let projectURL = URL(string: "https://github.com/roundaboutluke/Melt")!
+
+    /// The GitHub username of the project's maintainer.
+    static let maintainerName = "roundaboutluke"
+
+    /// The URL of the maintainer's GitHub profile.
+    static let maintainerURL = URL(string: "https://github.com/\(maintainerName)")!
+
+    /// The URL to download new versions from.
+    static let releasesURL = projectURL.appending(path: "releases")
+
     // swiftlint:enable force_unwrapping
 }

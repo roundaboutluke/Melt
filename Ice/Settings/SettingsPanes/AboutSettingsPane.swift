@@ -15,18 +15,17 @@ struct AboutSettingsPane: View {
         Bundle.main.url(forResource: "Acknowledgements", withExtension: "pdf")!
     }
 
-    private var contributeURL: URL {
-        // swiftlint:disable:next force_unwrapping
+    private var iceURL: URL {
         URL(string: "https://github.com/jordanbaird/Ice")!
     }
 
-    private var issuesURL: URL {
-        contributeURL.appendingPathComponent("issues")
-    }
-
-    private var donateURL: URL {
-        // swiftlint:disable:next force_unwrapping
-        URL(string: "https://icemenubar.app/Donate")!
+    private var maintainerCredit: AttributedString {
+        let name = Constants.maintainerName
+        var credit = AttributedString("Maintained by @\(name)")
+        if let range = credit.range(of: "@\(name)") {
+            credit[range].link = Constants.maintainerURL
+        }
+        return credit
     }
 
     private var lastUpdateCheckString: String {
@@ -80,16 +79,20 @@ struct AboutSettingsPane: View {
                 if let nsImage = NSImage(named: NSImage.applicationIconName) {
                     Image(nsImage: nsImage)
                         .resizable()
-                        .aspectRatio(contentMode: .fit)
+                        .scaledToFit()
                         .frame(width: 230)
                 }
 
                 VStack(alignment: .leading) {
-                    Text("Ice")
+                    Text(Constants.displayName)
                         .font(.system(size: 80))
                         .foregroundStyle(.primary)
 
                     Text("Version \(Constants.versionString)")
+                        .font(.system(size: 15))
+                        .foregroundStyle(.secondary)
+
+                    Text(maintainerCredit)
                         .font(.system(size: 15))
                         .foregroundStyle(.secondary)
 
@@ -105,10 +108,16 @@ struct AboutSettingsPane: View {
     @ViewBuilder
     private var updatesSection: some View {
         IceSection(options: .hasDividers) {
-            automaticallyCheckForUpdates
-            automaticallyDownloadUpdates
-            if updatesManager.canCheckForUpdates {
-                checkForUpdates
+            if UpdatesManager.isConfigured {
+                automaticallyCheckForUpdates
+                automaticallyDownloadUpdates
+                if updatesManager.canCheckForUpdates {
+                    checkForUpdates
+                }
+            } else {
+                Button("View Releases") {
+                    openURL(Constants.releasesURL)
+                }
             }
         }
         .frame(maxWidth: 600)
@@ -145,7 +154,7 @@ struct AboutSettingsPane: View {
     @ViewBuilder
     private func bottomBar(containerShape: some InsettableShape) -> some View {
         HStack {
-            Button("Quit Ice") {
+            Button("Quit Melt") {
                 NSApp.terminate(nil)
             }
             Spacer()
@@ -153,13 +162,13 @@ struct AboutSettingsPane: View {
                 NSWorkspace.shared.open(acknowledgementsURL)
             }
             Button("Contribute") {
-                openURL(contributeURL)
+                openURL(Constants.projectURL)
             }
             Button("Report a Bug") {
-                openURL(issuesURL)
+                openURL(Constants.projectURL.appending(path: "issues"))
             }
-            Button("Support Ice", systemImage: "heart.circle.fill") {
-                openURL(donateURL)
+            Button("Based on Ice") {
+                openURL(iceURL)
             }
         }
         .padding(8)

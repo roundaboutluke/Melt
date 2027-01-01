@@ -75,12 +75,17 @@ class Permission: ObservableObject, Identifiable {
                 guard let self else {
                     return
                 }
-                hasPermission = check()
+                let newValue = check()
+                if hasPermission != newValue {
+                    hasPermission = newValue
+                }
             }
     }
 
     /// Performs the request and opens the System Settings app to the appropriate pane.
     func performRequest() {
+        // The checks are stopped once the app is set up.
+        configureCancellables()
         request()
         if let settingsURL {
             NSWorkspace.shared.open(settingsURL)
@@ -145,13 +150,13 @@ final class ScreenRecordingPermission: Permission {
         super.init(
             title: "Screen Recording",
             details: [
-                "Change the menu bar's appearance.",
-                "Display images of individual menu bar items.",
+                "Show pictures of menu bar items instead of app icons.",
+                "Match the color of the menu bar and wallpaper.",
             ],
             isRequired: false,
             settingsURL: URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture"),
             check: {
-                ScreenCapture.checkPermissions()
+                ScreenCapture.cachedCheckPermissions(reset: true)
             },
             request: {
                 ScreenCapture.requestPermissions()

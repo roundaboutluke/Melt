@@ -85,12 +85,14 @@ final class LayoutBarContainer: NSView {
                     guard let self else {
                         return
                     }
-                    setArrangedViews(items: cache.managedItems(for: section))
+                    setArrangedViews(items: cache[section])
                 }
                 .store(in: &c)
 
             appState.imageCache.$images
                 .removeDuplicates()
+                // The item views have to update their size first.
+                .receive(on: DispatchQueue.main)
                 .sink { [weak self] _ in
                     guard let self else {
                         return
@@ -196,6 +198,13 @@ final class LayoutBarContainer: NSView {
         arrangedViews = newViews
     }
 
+    /// Makes the container show its section's items again after a drag.
+    func finishDrag() {
+        canSetArrangedViews = true
+        shouldAnimateNextLayoutPass = false
+        setArrangedViews(items: appState?.itemManager.itemCache[section])
+    }
+
     /// Updates the positions of the container's arranged views using the
     /// specified dragging information and phase.
     ///
@@ -206,7 +215,10 @@ final class LayoutBarContainer: NSView {
     /// - Returns: A dragging operation.
     @discardableResult
     func updateArrangedViewsForDrag(with draggingInfo: NSDraggingInfo, phase: DraggingPhase) -> NSDragOperation {
-        guard let sourceView = draggingInfo.draggingSource as? LayoutBarItemView else {
+        guard
+            let sourceView = draggingInfo.draggingSource as? LayoutBarItemView,
+            section == .visible || sourceView.item.canBeHidden
+        else {
             return []
         }
         switch phase {

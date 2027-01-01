@@ -4,6 +4,7 @@
 //
 
 import CoreGraphics
+import OSLog
 import ScreenCaptureKit
 
 /// A namespace for screen capture operations.
@@ -14,14 +15,16 @@ enum ScreenCapture {
     /// Returns a Boolean value that indicates whether the app has screen
     /// capture permissions.
     static func checkPermissions() -> Bool {
-        for windowID in Bridging.getMenuBarWindowList(option: [.itemsOnly, .activeSpace]) {
-            guard
-                let window = WindowInfo(windowID: windowID),
-                window.owningApplication != .current // Skip windows we own.
-            else {
-                continue
-            }
-            return window.title != nil
+        // Other processes' window titles are only available with permissions.
+        // The system's own windows are the exception.
+        let hasTitle = WindowInfo.createWindows(option: .onScreen).contains { window in
+            window.layer == kCGNormalWindowLevel &&
+            window.owningApplication != .current &&
+            window.owningApplication?.activationPolicy == .regular &&
+            window.title?.isEmpty == false
+        }
+        if hasTitle {
+            return true
         }
         // CGPreflightScreenCaptureAccess() only returns an initial value,
         // but we can use it as a fallback.
@@ -48,47 +51,62 @@ enum ScreenCapture {
 
     /// Requests screen capture permissions.
     static func requestPermissions() {
-        if #available(macOS 15.0, *) {
-            // CGRequestScreenCaptureAccess() is broken on macOS 15. We can
-            // try accessing SCShareableContent to trigger a request if the
-            // user doesn't have permissions.
-            // TODO: Find out if we still need this as of macOS 26.
-            SCShareableContent.getWithCompletionHandler { _, _ in }
-        } else {
-            CGRequestScreenCaptureAccess()
-        }
+        // CGRequestScreenCaptureAccess() adds the app to the list in System
+        // Settings, but doesn't always show a prompt. Accessing
+        // SCShareableContent does.
+        CGRequestScreenCaptureAccess()
+        SCShareableContent.getWithCompletionHandler { _, _ in }
     }
 
     // MARK: Capture Window(s)
 
-    /// Captures a composite image of an array of windows.
-    ///
-    /// The windows are composited from front to back, according to the order
-    /// of the `windowIDs` parameter.
+    /// Captures an image of windows.
     ///
     /// - Parameters:
     ///   - windowIDs: The identifiers of the windows to capture.
-    ///   - screenBounds: The bounds to capture, specified in screen coordinates.
-    ///     Pass `nil` to capture the minimum rectangle that encloses the windows.
-    ///   - option: Options that specify which parts of the windows are captured.
-    static func captureWindows(with windowIDs: [CGWindowID], screenBounds: CGRect? = nil, option: CGWindowImageOption = []) -> CGImage? {
-        guard let array = Bridging.createCGWindowArray(with: windowIDs) else {
+    ///   - bounds: The bounds to capture, specified in screen coordinates.
+    ///     They must be inside a single display.
+    ///   - scale: The number of pixels per point.
+    static func capture(_ windowIDs: [CGWindowID], in bounds: CGRect, scale: CGFloat) async -> CGImage? {
+        guard cachedCheckPermissions() else {
+            return nil // Trying anyway would prompt the user.
+        }
+        do {
+            let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
+            let windows = content.windows.filter { windowIDs.contains($0.windowID) }
+            guard
+                !windows.isEmpty,
+                let display = content.displays.first(where: { $0.frame.contains(bounds) })
+            else {
+                return nil
+            }
+            let configuration = SCStreamConfiguration()
+            configuration.sourceRect = bounds.offsetBy(dx: -display.frame.minX, dy: -display.frame.minY)
+            configuration.width = Int(bounds.width * scale)
+            configuration.height = Int(bounds.height * scale)
+            configuration.showsCursor = false
+            configuration.backgroundColor = .clear
+            return try await SCScreenshotManager.captureImage(
+                contentFilter: SCContentFilter(display: display, including: windows),
+                configuration: configuration
+            )
+        } catch {
+            Logger.default.error("Screen capture failed: \(error, privacy: .public)")
             return nil
         }
-        let bounds = screenBounds ?? .null
-        // ScreenCaptureKit doesn't support capturing images of offscreen menu bar
-        // items, so we unfortunately have to use the deprecated CGWindowList API.
-        return CGImage(windowListFromArrayScreenBounds: bounds, windowArray: array, imageOption: option)
     }
 
-    /// Captures an image of a window.
-    ///
-    /// - Parameters:
-    ///   - windowID: The identifier of the window to capture.
-    ///   - screenBounds: The bounds to capture, specified in screen coordinates.
-    ///     Pass `nil` to capture the minimum rectangle that encloses the window.
-    ///   - option: Options that specify which parts of the window are captured.
-    static func captureWindow(with windowID: CGWindowID, screenBounds: CGRect? = nil, option: CGWindowImageOption = []) -> CGImage? {
-        captureWindows(with: [windowID], screenBounds: screenBounds, option: option)
+    /// Captures the topmost row of a display, as it appears behind the items
+    /// in the menu bar.
+    static func captureMenuBarBackground(of display: CGDirectDisplayID) async -> CGImage? {
+        let windows = WindowInfo.createWindows(option: .onScreen)
+        guard
+            let menuBarWindow = WindowInfo.menuBarWindow(from: windows, for: display),
+            let wallpaperWindow = WindowInfo.wallpaperWindow(from: windows, for: display)
+        else {
+            return nil
+        }
+        let bounds = withMutableCopy(of: wallpaperWindow.bounds) { $0.size.height = 1 }
+        return await capture([menuBarWindow.windowID, wallpaperWindow.windowID], in: bounds, scale: 1)
     }
 }

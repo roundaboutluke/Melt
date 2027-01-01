@@ -62,6 +62,8 @@ struct IceWindow<Content: View>: Scene {
             windowContentView
         }
         .defaultLaunchBehavior(.suppressed)
+        // The app delegate handles URLs. By default, they'd open a window.
+        .handlesExternalEvents(matching: [])
     }
 
     private var windowSceneLegacy: some Scene {
@@ -91,7 +93,7 @@ enum IceWindowIdentifier: String, Sendable, CustomStringConvertible {
     /// - Note: Use ``titleKey`` to get the localized title.
     var titleString: String {
         switch self {
-        case .settings: "Ice"
+        case .settings: "Melt"
         case .permissions: "Permissions"
         }
     }

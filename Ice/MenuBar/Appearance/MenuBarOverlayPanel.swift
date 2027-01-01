@@ -298,9 +298,15 @@ final class MenuBarOverlayPanel: NSPanel {
         else {
             return
         }
-        let wallpaper = ScreenCapture.captureWindow(with: wallpaperWindow.windowID, screenBounds: menuBarWindow.bounds)
-        if desktopWallpaper?.dataProvider?.data != wallpaper?.dataProvider?.data {
-            desktopWallpaper = wallpaper
+        Task {
+            let wallpaper = await ScreenCapture.capture(
+                [wallpaperWindow.windowID],
+                in: menuBarWindow.bounds,
+                scale: owningScreen.backingScaleFactor
+            )
+            if desktopWallpaper?.dataProvider?.data != wallpaper?.dataProvider?.data {
+                desktopWallpaper = wallpaper
+            }
         }
     }
 
@@ -401,22 +407,15 @@ private final class MenuBarOverlayPanelContentView: NSView {
                     }
                     .store(in: &c)
 
-                for section in appState.menuBarManager.sections {
-                    // Redraw whenever the window frame of a control item changes.
-                    //
-                    // - NOTE: A previous attempt was made to redraw the view when the
-                    //   section's `isHidden` property was changed. This would be semantically
-                    //   ideal, but the property sometimes changes before the menu bar items
-                    //   are actually updated on-screen. Since the view's drawing process relies
-                    //   on getting an accurate position of each menu bar item, we need to use
-                    //   something that publishes its changes only after the items are updated.
-                    section.controlItem.$onScreenFrame
-                        .receive(on: DispatchQueue.main)
-                        .sink { [weak self] _ in
-                            self?.needsDisplay = true
-                        }
-                        .store(in: &c)
-                }
+                // Redraw whenever the space that the items take up changes.
+                appState.itemManager.$itemCache
+                    .map(\.leadingEdge)
+                    .removeDuplicates()
+                    .receive(on: DispatchQueue.main)
+                    .sink { [weak self] _ in
+                        self?.needsDisplay = true
+                    }
+                    .store(in: &c)
             }
 
             // Redraw whenever the application menu frame changes.
@@ -556,14 +555,16 @@ private final class MenuBarOverlayPanelContentView: NSView {
             return CGRect(x: rect.minX, y: rect.minY, width: maxX, height: rect.height)
         }()
         let trailingPathBounds: CGRect = {
-            let itemWindows = MenuBarItem.getMenuBarItemWindows(on: screen.displayID, option: .onScreen)
-            guard !itemWindows.isEmpty else {
+            // Displays have the same items, but only those on the active display
+            // are in the cache.
+            guard
+                let cache = overlayPanel?.appState?.itemManager.itemCache,
+                let leadingEdge = cache.leadingEdge,
+                let displayID = cache.displayID
+            else {
                 return .zero
             }
-            let totalWidth = itemWindows.reduce(into: 0) { width, item in
-                width += item.bounds.width
-            }
-            var position = rect.maxX - totalWidth
+            var position = rect.maxX - (CGDisplayBounds(displayID).maxX - leadingEdge)
             if shouldInset {
                 position += 4
                 if info.trailing.trailingEndCap == .square {

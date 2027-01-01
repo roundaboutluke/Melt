@@ -156,9 +156,7 @@ final class MenuBarSection {
         }
 
         guard controlItem.isAddedToMenuBar else {
-            // The section is disabled.
-            // TODO: Can we use isEnabled for this check?
-            return
+            return // The section is disabled.
         }
 
         if useIceBar {

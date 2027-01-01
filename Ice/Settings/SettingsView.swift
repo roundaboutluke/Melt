@@ -74,7 +74,7 @@ struct SettingsView: View {
                     sidebarItem(for: identifier)
                 }
             } header: {
-                Text("Ice")
+                Text(Constants.displayName)
                     .font(.system(size: sidebarFontSize * 2.67, weight: .medium))
                     .foregroundStyle(sidebarTextStyle)
                     .padding(.leading, sidebarPadding)
@@ -132,11 +132,13 @@ struct SettingsView: View {
         case .general:
             GeneralSettingsPane(settings: appState.settings.general)
         case .menuBarLayout:
-            MenuBarLayoutSettingsPane(itemManager: appState.itemManager)
+            MenuBarLayoutSettingsPane(itemManager: appState.itemManager, layoutStore: appState.layoutStore)
         case .menuBarAppearance:
             MenuBarAppearanceSettingsPane(appearanceManager: appState.appearanceManager)
+        case .automation:
+            AutomationSettingsPane(itemManager: appState.itemManager, layoutStore: appState.layoutStore)
         case .hotkeys:
-            HotkeysSettingsPane(settings: appState.settings.hotkeys)
+            HotkeysSettingsPane(settings: appState.settings.hotkeys, itemManager: appState.itemManager, layoutStore: appState.layoutStore)
         case .advanced:
             AdvancedSettingsPane(settings: appState.settings.advanced)
         case .about:

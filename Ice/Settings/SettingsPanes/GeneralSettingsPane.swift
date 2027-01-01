@@ -75,13 +75,13 @@ struct GeneralSettingsPane: View {
 
     @ViewBuilder
     private var showIceIcon: some View {
-        Toggle("Show Ice icon", isOn: $settings.showIceIcon)
-            .annotation("Click to show hidden menu bar items. Right-click to access Ice's settings.")
+        Toggle("Show Melt icon", isOn: $settings.showIceIcon)
+            .annotation("Click to show hidden menu bar items. Right-click to access Melt's settings.")
     }
 
     @ViewBuilder
     private var iceIconPicker: some View {
-        let labelKey = LocalizedStringKey("Ice icon")
+        let labelKey = LocalizedStringKey("Melt icon")
 
         IceMenu(labelKey) {
             Picker(labelKey, selection: $settings.iceIcon) {
@@ -182,7 +182,7 @@ struct GeneralSettingsPane: View {
 
     @ViewBuilder
     private var useIceBar: some View {
-        Toggle("Use Ice Bar", isOn: $settings.useIceBar)
+        Toggle("Use Melt Bar", isOn: $settings.useIceBar)
             .annotation("Show hidden menu bar items in a separate bar below the menu bar.")
     }
 
@@ -196,11 +196,11 @@ struct GeneralSettingsPane: View {
         .annotation {
             switch settings.iceBarLocation {
             case .dynamic:
-                Text("The Ice Bar's location changes based on context.")
+                Text("The Melt Bar's location changes based on context.")
             case .mousePointer:
-                Text("The Ice Bar is centered below the mouse pointer.")
+                Text("The Melt Bar is centered below the mouse pointer.")
             case .iceIcon:
-                Text("The Ice Bar is centered below the Ice icon.")
+                Text("The Melt Bar is centered below the Melt icon.")
             }
         }
     }
@@ -306,7 +306,7 @@ struct GeneralSettingsPane: View {
             }
         }
         .annotation(
-            "Applying this setting will relaunch all apps with menu bar items. Some apps may need to be manually relaunched.",
+            "Applying this setting quits and reopens all apps with menu bar items, so save your work first.",
             spacing: 2
         )
         .annotation(spacing: 10) {
@@ -325,7 +325,7 @@ struct GeneralSettingsPane: View {
         settings.itemSpacingOffset = tempItemSpacingOffset
         Task {
             do {
-                try await appState.spacingManager.applyOffset()
+                try await appState.spacingManager.applyOffset(appState: appState)
             } catch {
                 let alert = NSAlert(error: error)
                 alert.runModal()
