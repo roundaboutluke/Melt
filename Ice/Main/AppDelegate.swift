@@ -11,6 +11,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// The shared app state.
     let appState = AppState()
 
+    /// Notifies the app when it is asked to quit by the system.
+    private let terminationSource = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .main)
+
     /// The app's delegate. `NSApp.delegate` is an object of SwiftUI's.
     private(set) static weak var shared: AppDelegate?
 
@@ -30,8 +33,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             item.isHidden = true
         }
 
-        // Allow hiding the mouse while the app is in the background
-        // to make menu bar item movement less jarring.
+        // Allow hiding the mouse while the app is in the background, for
+        // clicking items on behalf of the user.
         Bridging.setConnectionProperty(true, forKey: "SetsCursorInBackground")
 
         #if DEBUG
@@ -40,6 +43,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return
         }
         #endif
+
+        // Hidden items would stay that way if the app was just killed.
+        signal(SIGTERM, SIG_IGN)
+        terminationSource.setEventHandler {
+            NSApp.terminate(nil)
+        }
+        terminationSource.resume()
 
         // Depending on the permissions state, either perform setup
         // or prompt to grant permissions.

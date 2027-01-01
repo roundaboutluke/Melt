@@ -5,6 +5,7 @@
 
 import Combine
 import Cocoa
+import SwiftUI
 
 // MARK: - Permission
 
@@ -23,6 +24,9 @@ class Permission: ObservableObject, Identifiable {
 
     /// A Boolean value that indicates if the app can work without this permission.
     let isRequired: Bool
+
+    /// The title of the button that requests the permission.
+    var requestTitle: LocalizedStringKey { "Grant Permission" }
 
     /// The URL of the settings pane to open.
     private let settingsURL: URL?
@@ -129,7 +133,7 @@ final class AccessibilityPermission: Permission {
             title: "Accessibility",
             details: [
                 "Get real-time information about the menu bar.",
-                "Arrange menu bar items.",
+                "Open menu bar items.",
             ],
             isRequired: true,
             settingsURL: nil,
@@ -162,5 +166,53 @@ final class ScreenRecordingPermission: Permission {
                 ScreenCapture.requestPermissions()
             }
         )
+    }
+}
+
+// MARK: - FilePermission
+
+/// The permission to access one of the files in which macOS keeps its
+/// settings for the menu bar.
+final class FilePermission: Permission {
+    override var requestTitle: LocalizedStringKey { "Choose File…" }
+
+    init(_ file: ProtectedFile) {
+        file.restoreAccess()
+        super.init(
+            title: file.title,
+            details: file.details,
+            isRequired: true,
+            settingsURL: nil,
+            check: {
+                file.isAccessible
+            },
+            request: {
+                file.requestAccess()
+            }
+        )
+    }
+}
+
+private extension ProtectedFile {
+    var title: String {
+        switch self {
+        case .allowList: "Menu Bar Switches"
+        case .positions: "Menu Bar Order"
+        }
+    }
+
+    var details: [String] {
+        switch self {
+        case .allowList:
+            [
+                "Hide items the way System Settings does.",
+                "For this, choose the file that stores its switches.",
+            ]
+        case .positions:
+            [
+                "Change the order of items, without dragging them.",
+                "For this, choose the file that stores their positions.",
+            ]
+        }
     }
 }

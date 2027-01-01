@@ -59,6 +59,19 @@ public struct SectionLayout: Hashable, Codable, Sendable {
         section(of: unit) ?? unit.appUnit.flatMap(section(of:))
     }
 
+    /// Returns the units that should be hidden right now.
+    ///
+    /// - Parameters:
+    ///   - sections: The sections that are being shown.
+    ///   - shown: Units to show regardless of their section.
+    public func concealedUnits(revealing sections: Set<HiddenSection>, showing shown: Set<HideUnit> = []) -> Set<HideUnit> {
+        let units = HiddenSection.allCases.filter { !sections.contains($0) }.flatMap(units(in:))
+        return Set(units).filter { unit in
+            // An app can't be hidden while one of its items has to be visible.
+            !shown.contains { $0 == unit || $0 == unit.appUnit || $0.appUnit == unit }
+        }
+    }
+
     /// Returns a layout that only contains the units that satisfy a condition.
     public func filter(_ isIncluded: (HideUnit) -> Bool) -> SectionLayout {
         SectionLayout(hidden: hidden.filter(isIncluded), alwaysHidden: alwaysHidden.filter(isIncluded))

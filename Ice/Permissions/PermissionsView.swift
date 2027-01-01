@@ -47,13 +47,13 @@ struct PermissionsView: View {
     private var headerView: some View {
         Label {
             Text("Permissions")
-                .font(.system(size: 40, weight: .medium))
+                .font(.system(size: 30, weight: .medium))
         } icon: {
             if let nsImage = NSImage(named: NSImage.applicationIconName) {
                 Image(nsImage: nsImage)
                     .resizable()
                     .scaledToFit()
-                    .frame(width: 85, height: 85)
+                    .frame(width: 64, height: 64)
             }
         }
     }
@@ -129,47 +129,34 @@ struct PermissionsView: View {
     @ViewBuilder
     private func permissionBox(_ permission: Permission) -> some View {
         IceSection {
-            VStack(spacing: 12) {
-                Text(permission.title)
-                    .font(.title.weight(.medium))
-                    .underline()
-
-                VStack(spacing: 2) {
-                    Text("Melt needs this to:")
-                        .font(.title3)
-                        .bold()
-
-                    VStack(alignment: .leading) {
-                        ForEach(permission.details, id: \.self) { detail in
-                            HStack {
-                                Text("•").bold()
-                                Text(detail).fontWeight(.medium)
-                            }
+            HStack(spacing: 15) {
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack {
+                        Text(permission.title)
+                            .font(.title3.bold())
+                        if !permission.isRequired {
+                            Text("Optional")
+                                .foregroundStyle(.secondary)
                         }
                     }
-                }
-
-                Button {
-                    permission.performRequest()
-                    Task {
-                        await permission.waitForPermission()
-                        appState.activate(withPolicy: .regular)
-                        appState.openWindow(.permissions)
-                    }
-                } label: {
-                    if permission.hasPermission {
-                        Text("Permission Granted")
-                            .foregroundStyle(.green)
-                    } else {
-                        Text("Grant Permission")
+                    ForEach(permission.details, id: \.self) { detail in
+                        Text(detail)
                     }
                 }
-                .allowsHitTesting(!permission.hasPermission)
 
-                if !permission.isRequired {
-                    CalloutBox("Melt can work in a limited mode without this permission.") {
-                        Image(systemName: "checkmark.shield")
-                            .foregroundStyle(.green)
+                Spacer()
+
+                if permission.hasPermission {
+                    Label("Granted", systemImage: "checkmark.circle.fill")
+                        .foregroundStyle(.green)
+                } else {
+                    Button(permission.requestTitle) {
+                        permission.performRequest()
+                        Task {
+                            await permission.waitForPermission()
+                            appState.activate(withPolicy: .regular)
+                            appState.openWindow(.permissions)
+                        }
                     }
                 }
             }

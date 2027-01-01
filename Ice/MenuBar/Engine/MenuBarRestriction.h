@@ -9,10 +9,9 @@ NS_ASSUME_NONNULL_BEGIN
 
 /// Limits which items macOS draws in the menu bar.
 ///
-/// Items are normally hidden by a `SectionDivider`, which has to be to the
-/// right of them. That isn't possible for the clock and Control Center, as
-/// macOS doesn't allow them to be moved. They take the mechanism macOS uses
-/// itself to lock down the menu bar during exams: `MBAssessmentModeAssertion`,
+/// Items are normally turned off by `MenuBarSwitches`. That isn't possible for
+/// the clock and Control Center, as macOS has no switch for them. They take the
+/// mechanism macOS uses itself to lock down the menu bar during exams: `MBAssessmentModeAssertion`,
 /// in the private MenuBarClientCore framework. It takes a list of what is
 /// *allowed*, and hides everything else, including some indicators of macOS.
 ///

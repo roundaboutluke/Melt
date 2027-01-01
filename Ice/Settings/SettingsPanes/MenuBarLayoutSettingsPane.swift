@@ -30,7 +30,14 @@ struct MenuBarLayoutSettingsPane: View {
         IceForm(spacing: 20) {
             if let issue = itemManager.issue {
                 CalloutBox(systemImage: "exclamationmark.triangle") {
-                    Text(issue.message)
+                    HStack {
+                        Text(issue.message)
+                        if let permission = missingPermission(for: issue) {
+                            Button(permission.requestTitle) {
+                                permission.performRequest()
+                            }
+                        }
+                    }
                 }
             }
             header
@@ -56,14 +63,18 @@ struct MenuBarLayoutSettingsPane: View {
         }
     }
 
+    private func missingPermission(for issue: MenuBarItemManager.Issue) -> Permission? {
+        guard issue == .noAccess else {
+            return nil
+        }
+        return [appState.permissions.allowList, appState.permissions.positions].first { !$0.hasPermission }
+    }
+
     private var header: some View {
         IceSection {
             VStack(spacing: 3) {
                 Text("Drag to arrange your menu bar items into different sections.")
                     .font(.title3.bold())
-                Text("Melt moves items in the menu bar to match, so they may move around for a moment.")
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(.secondary)
             }
             .padding(15)
         }
@@ -156,8 +167,10 @@ extension MenuBarItemManager.Issue {
             "macOS refused to hide the clock or Control Center. Try logging out and back in."
         case .notInApplications:
             "Move Melt to the Applications folder. Otherwise, its own icon disappears along with the clock or Control Center."
-        case .notArranged:
-            "Some items couldn't be moved to their section. Try holding ⌘ Command and dragging them in the menu bar."
+        case .noAccess:
+            "Melt needs your permission to hide and arrange items."
+        case .notListed(let names):
+            "macOS can't hide \(names.formatted()) yet. Try logging out and back in."
         }
     }
 }

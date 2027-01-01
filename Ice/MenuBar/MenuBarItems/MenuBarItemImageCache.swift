@@ -99,14 +99,11 @@ final class MenuBarItemImageCache: ObservableObject {
     }
 
     /// Takes pictures of the items that need one.
-    ///
-    /// - Parameter isForced: Take pictures even though items may move. Only
-    ///   use this if they don't for now.
-    func updateCache(whileRearranging isForced: Bool = false) async {
+    func updateCache() async {
         guard
             let appState,
             ScreenCapture.cachedCheckPermissions(),
-            isForced || !appState.itemManager.isRearranging,
+            !appState.itemManager.isRearranging,
             let displayID = appState.itemManager.itemCache.displayID,
             let screen = NSScreen.screens.first(where: { $0.displayID == displayID })
         else {
@@ -142,7 +139,7 @@ final class MenuBarItemImageCache: ObservableObject {
         }
 
         let unchangedPositions = await MenuBarReader.drawnPositions(on: displayID).intersection(positions)
-        guard isForced || !appState.itemManager.isRearranging else {
+        guard !appState.itemManager.isRearranging else {
             return
         }
 

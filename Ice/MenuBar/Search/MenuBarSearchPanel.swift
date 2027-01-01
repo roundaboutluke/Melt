@@ -30,7 +30,7 @@ final class MenuBarSearchPanel: NSPanel {
         else {
             return event
         }
-        if !appState.itemManager.lastMoveOperationOccurred(within: .seconds(1)) {
+        if !appState.itemManager.isRearranging {
             close()
         }
         return event
