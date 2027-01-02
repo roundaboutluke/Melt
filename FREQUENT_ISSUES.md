@@ -5,6 +5,7 @@
 - [Melt shows app icons instead of pictures of the items](#melt-shows-app-icons-instead-of-pictures-of-the-items)
 - [Nothing gets hidden](#nothing-gets-hidden)
 - [An item can't be hidden or moved](#an-item-cant-be-hidden-or-moved)
+- [The System & App Protection Override icon won't go away](#the-system--app-protection-override-icon-wont-go-away)
 - [An item is still missing after Melt was removed](#an-item-is-still-missing-after-melt-was-removed)
 - [Changing the spacing didn't affect an app](#changing-the-spacing-didnt-affect-an-app)
 
@@ -40,6 +41,15 @@ Look for a warning in Melt's settings, under `Menu Bar Layout`. Melt needs acces
 macOS adds a switch for an app once it has shown one of its items, and Melt can only hide items that have one. If Melt says that macOS can't hide an item yet, log out and back in. This can also happen if you moved the app to another folder.
 
 macOS doesn't allow the clock and Control Center to be moved.
+
+## The System & App Protection Override icon won't go away
+
+macOS 27.3 shows a Live Activity while an app uses this permission, and an icon for a while after. Other apps can cause this too, not just Melt.
+
+- **The Live Activity** can be turned off for each app in `System Settings` › `Privacy & Security` › `System & App Protection Override`.
+- **The icon** can't be hidden by any app, as it's a privacy warning from macOS. It should go away when you lock your Mac, until an app uses the permission again.
+
+Melt only uses the permission when it has to: when it opens, when you first show hidden icons or your apps have changed, when you ⌘-drag icons, and in the Melt Bar, search, and settings.
 
 ## An item is still missing after Melt was removed
 

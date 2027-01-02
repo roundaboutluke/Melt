@@ -1,7 +1,5 @@
 # Changelog
 
-Each section becomes the notes of a release. See [Releases](README.md#releases) for how to publish one.
-
 ## 1.0.0-alpha.1
 
 The first release of Melt, which is based on [Ice](https://github.com/jordanbaird/Ice) and requires macOS 27.
