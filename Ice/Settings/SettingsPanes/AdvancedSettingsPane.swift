@@ -134,7 +134,7 @@ struct AdvancedSettingsPane: View {
                             .foregroundStyle(.green)
                     }
                 } else {
-                    Button("Grant Permission") {
+                    Button(permission.requestTitle) {
                         permission.performRequest()
                     }
                 }

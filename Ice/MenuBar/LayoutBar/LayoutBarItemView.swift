@@ -119,6 +119,13 @@ final class LayoutBarItemView: NSView {
         let alert = NSAlert()
         alert.messageText = "Menu bar item is not movable."
         alert.informativeText = "macOS prohibits \"\(item.displayName)\" from being moved."
+        if item.isPrivacyIndicator {
+            alert.messageText = "This icon always stays visible."
+            alert.informativeText = """
+                It's a privacy warning from macOS, which shows that an app has recently used System & App Protection \
+                Override. It goes away when you lock your Mac, until an app uses it again.
+                """
+        }
         return alert
     }
 

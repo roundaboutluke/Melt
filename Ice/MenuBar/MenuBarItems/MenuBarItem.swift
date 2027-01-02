@@ -32,10 +32,17 @@ struct MenuBarItem: Hashable, CustomStringConvertible {
 
     /// A Boolean value that indicates whether this item can be moved.
     var isMovable: Bool {
-        if case .system(let item) = unit {
-            return !item.isPinned
+        switch unit {
+        case .system(let item): !item.isPinned
+        case .app, .item: true
+        case nil: tag.namespace == .ice
         }
-        return true
+    }
+
+    /// A Boolean value that indicates whether this item is the privacy warning
+    /// about System & App Protection Override.
+    var isPrivacyIndicator: Bool {
+        sourceApplication?.bundleIdentifier.map(HideUnit.app) == .privacyIndicator
     }
 
     /// A Boolean value that indicates whether this item can be hidden.

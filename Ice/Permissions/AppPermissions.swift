@@ -32,6 +32,12 @@ final class AppPermissions: ObservableObject {
     /// The permission for Screen Recording features.
     let screenRecording = ScreenRecordingPermission()
 
+    /// The permission to hide the items of apps.
+    let allowList = FilePermission(.allowList)
+
+    /// The permission to change the order of items.
+    let positions = FilePermission(.positions)
+
     /// The state of the app's granted permissions.
     @Published private(set) var permissionsState: PermissionsState = .missing
 
@@ -40,7 +46,7 @@ final class AppPermissions: ObservableObject {
 
     /// The permissions required for full app functionality.
     var allPermissions: [Permission] {
-        [accessibility, screenRecording]
+        [accessibility, allowList, positions, screenRecording]
     }
 
     /// The permissions required for basic app functionality.

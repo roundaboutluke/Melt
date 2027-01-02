@@ -1,5 +1,5 @@
 <div align="center">
-    <img src="Ice/Assets.xcassets/AppIcon.appiconset/icon_256x256.png" width=200 height=200>
+    <img src="Ice/Resources/Assets.xcassets/AppIcon.appiconset/icon_256x256.png" width=200 height=200>
     <h1>Melt</h1>
 </div>
 
@@ -12,7 +12,9 @@ It is maintained by [@roundaboutluke](https://github.com/roundaboutluke), and is
 
 ## Features
 
-- Hidden and always-hidden sections, arranged by drag and drop, for each item separately
+- Hidden and always-hidden sections, for each item separately. Items appear and disappear in place, and nothing gets dragged around.
+- Arrange items by drag and drop in Melt's settings
+- Or in the menu bar itself: hold ⌘ Command and drag an item across Melt's icon, to the left to hide it, or to the right to show it
 - Show hidden items by clicking the icon, or by clicking, hovering, or scrolling in the menu bar
 - Melt Bar: show hidden items below the menu bar, for example because of the notch
 - Search for items and click them with the keyboard
@@ -36,17 +38,57 @@ Quit Ice, Bartender, and similar apps, as only one of them can control the menu 
 
 | Permission | | Used for |
 | --- | --- | --- |
-| Accessibility | Required | Reading, clicking, and moving items |
+| Accessibility (macOS 27.3: System & App Protection Override) | Required | Reading and clicking items |
+| Menu Bar Switches | Required | Hiding items. Choose the file `group.com.apple.controlcenter.plist` when Melt asks for it. |
+| Menu Bar Order | Required | Changing the order of items. Choose the file `com.apple.MenuBar.plist` when Melt asks for it. |
 | Screen Recording | Optional | Showing pictures of items instead of app icons, and matching the color of the menu bar |
+
+macOS protects the two files, which hold its own settings for the menu bar. Choosing them gives Melt access to these files only.
+
+> [!NOTE]
+> In macOS 27.3, Apple [split up](https://developer.apple.com/news/?id=oqng0zjk) the Accessibility permission, and no longer asks for it. Go to `System Settings` › `Privacy & Security` › `System & App Protection Override`, click **+**, choose Melt, then **Override System Protections**. If you gave Melt the permission before you updated, it still applies.
+
+### The “System & App Protection Override” indicator
+
+macOS 27.3 shows a Live Activity in the menu bar while an app uses the permission, and for about 15 seconds after. A minute later, it's replaced by an icon that stands for recent use. Melt triggers this when it reads the menu bar, which it only does if it has to:
+
+- when you open Melt
+- when you first show the hidden items, or an app with an item was opened or has quit since
+- when you ⌘-drag items, or use the Melt Bar, search, or Melt's settings
+
+The two are separate, and only one of them is optional:
+
+| | Can it be hidden? |
+| --- | --- |
+| **Live Activity** (while in use) | Yes. Turn it off for each app in `System Settings` › `Privacy & Security` › `System & App Protection Override`. |
+| **Icon** (recent use) | **No, neither by Melt nor by turning off the Live Activity.** macOS keeps it in the menu bar, even where it removes other items that don't fit. |
+
+Apple marks the icon as one that users can't hide, as it's a privacy warning. That's why you can't drag it into a hidden section. It should go away when you lock your Mac, until an app uses the permission again. Other apps with the permission can make it appear too, not just Melt.
+
+Clicks right next to the items don't show the hidden ones, as that's where macOS puts its indicators.
+
+### How hiding Weather works
+
+Weather's menu bar item belongs to a small background process (`WeatherMenu`) that is separate from the Weather app. Changing its setting isn't enough to hide or show the item right away, so Melt also stops and starts that process:
+
+- **To hide it**, Melt turns Weather off in the menu bar settings and quits the process.
+- **To show it**, Melt turns Weather back on and starts the process again. That's why it appears about half a second after the other items.
+
+The Weather app itself and its widgets aren't touched. Melt brings the item back when it quits. If Melt crashes while Weather is hidden, open Melt again to get it back.
+
+Melt could hide Weather without stopping it, by pushing it out of the menu bar with a blank item. That's faster, but macOS leaves a noticeable gap in the menu bar for as long as Weather is hidden, so Melt doesn't do it.
 
 ## Limitations
 
-- **Melt moves items to hide them.** When you change your layout, or a new item shows up in the wrong place, all items are shown for a few seconds while Melt drags them to their section. It waits until you aren't using the mouse or keyboard. The same happens when a trigger shows a hidden item.
-- **The clock and Control Center can't be moved**, so hiding them takes a private part of macOS that has side effects. For as long as they're hidden, macOS also hides some indicators of its own. According to other projects that use the same mechanism, this includes Focus, AirDrop, Now Playing, Live Activities, and the **camera indicator**. Apps outside the Applications folder may lose their items. None of this applies if you leave both visible.
-- Apps can prevent their items from being moved. Melt tells you if that happens.
-- A macOS update can break hiding at any time. If it does, or if Melt quits or crashes, all items are shown.
+- **The icon for the recent use of System & App Protection Override can't be hidden**, as macOS doesn't allow it. See [above](#the-system--app-protection-override-indicator).
+- **The clock and Control Center can't be turned off**, so hiding them takes a private part of macOS that has side effects. For as long as they're hidden, macOS also hides some indicators of its own. According to other projects that use the same mechanism, this includes Focus, AirDrop, Now Playing, Live Activities, and the **camera indicator**. Apps outside the Applications folder may lose their items. None of this applies if you leave both visible.
+- Hidden items come back where they were, so they aren't always next to each other.
+- macOS can only turn off all items of an app at once. To hide just some of them, Melt puts them at the left end of the menu bar, so they don't stay where they were.
+- Weather takes about half a second longer than other items to appear. See [How hiding Weather works](#how-hiding-weather-works).
+- Hidden items are turned off in `System Settings` › `Menu Bar` as well. Melt turns them back on when it quits. If it crashes, they stay off until you open Melt again, or turn them on yourself.
+- macOS doesn't document how it stores these settings, so an update can break hiding at any time.
 
-Melt has mostly been tested on a MacBook with a notch, without other displays.
+Melt has mostly been tested on a MacBook with a notch and macOS 27.0 and 27.3.1, without other displays.
 
 ## Automation
 
@@ -75,12 +117,14 @@ macOS ties permissions to the signature of an app. By default, Melt is signed fo
 
 ### How it works
 
-macOS fills the menu bar from right to left, and leaves out everything to the left of an item that doesn't fit. So Melt sorts your items by section, and places blank items between the sections that are too wide to fit. This only takes public API. [`SectionDivider.swift`](Ice/MenuBar/Engine/SectionDivider.swift) and [`DividerMetrics.swift`](Packages/MeltCore/Sources/MeltCore/DividerMetrics.swift) have the details.
+Melt hides items with the switches that macOS has for them in `System Settings` › `Menu Bar`, which take effect right away. macOS also remembers a position for each item, and looks at it when the item appears. So to move an item, Melt turns it off, changes the position, and turns it back on. [`MenuBarSwitches.swift`](Ice/MenuBar/Engine/MenuBarSwitches.swift) and [`PositionStore.swift`](Ice/MenuBar/Engine/PositionStore.swift) have the details.
+
+Melt keeps a record of what it turned off. That way, it never turns on anything that you turned off yourself, and can clean up after a crash.
 
 | Part | Location |
 | --- | --- |
 | Rules for layouts, profiles, and triggers, without any UI | [`Packages/MeltCore`](Packages/MeltCore) |
-| Hiding, reading, and dragging items | [`Ice/MenuBar/Engine`](Ice/MenuBar/Engine) |
+| Hiding, reading, and placing items | [`Ice/MenuBar/Engine`](Ice/MenuBar/Engine) |
 | Keeping track of items | [`MenuBarItemManager.swift`](Ice/MenuBar/MenuBarItems/MenuBarItemManager.swift) |
 | URLs and Shortcuts | [`Ice/Automation`](Ice/Automation) |
 
@@ -94,6 +138,7 @@ Melt includes [Sparkle](https://sparkle-project.org), but updates are off until 
 
 - [@roundaboutluke](https://github.com/roundaboutluke), who maintains Melt
 - [Ice](https://github.com/jordanbaird/Ice) by Jordan Baird, which Melt is based on
+- [Chest](https://github.com/boringbar/chest), whose research showed how macOS stores the switches and positions of items
 - [Thaw](https://github.com/thaw-app/Thaw) and [Floe](https://github.com/ovidijusr/floe), whose work on macOS 27 showed how the clock and Control Center can be hidden
 
 ## License

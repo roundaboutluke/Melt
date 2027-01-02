@@ -36,6 +36,7 @@ final class HIDEventManager: ObservableObject {
                     monitor.stop()
                 }
             }
+            updateMouseMovedMonitor()
         }
     }
 
@@ -85,13 +86,13 @@ final class HIDEventManager: ObservableObject {
         return event
     }
 
-    /// Tap for mouse moved events.
-    private(set) lazy var mouseMovedTap = EventTap(
-        type: .mouseMoved,
-        location: .hidEventTap,
-        placement: .tailAppendEventTap,
-        option: .listenOnly
-    ) { [weak self] _, event in
+    /// Monitor for mouse moved events.
+    ///
+    /// This isn't an event tap, as macOS warns the user about those for as
+    /// long as they exist.
+    private(set) lazy var mouseMovedMonitor = EventMonitor.universal(
+        for: .mouseMoved
+    ) { [weak self] event in
         if let self, isEnabled, let appState, let screen = bestScreen(appState: appState) {
             handleShowOnHover(appState: appState, screen: screen)
         }
@@ -110,14 +111,22 @@ final class HIDEventManager: ObservableObject {
 
     // MARK: All Monitors
 
-    /// All monitors maintained by the manager.
-    private lazy var allMonitors: [any EventMonitorProtocol] = [
+    /// All monitors that run for as long as the manager is enabled.
+    private lazy var allMonitors = [
         mouseDownMonitor,
         mouseUpMonitor,
         mouseDraggedMonitor,
-        mouseMovedTap,
         scrollWheelMonitor,
     ]
+
+    /// Starts the monitor for mouse moved events if it's needed.
+    private func updateMouseMovedMonitor() {
+        if isEnabled, appState?.settings.general.showOnHover == true {
+            mouseMovedMonitor.start()
+        } else {
+            mouseMovedMonitor.stop()
+        }
+    }
 
     // MARK: Setup
 
@@ -131,6 +140,13 @@ final class HIDEventManager: ObservableObject {
     /// Configures the internal observers for the manager.
     private func configureCancellables() {
         var c = Set<AnyCancellable>()
+
+        appState?.settings.general.$showOnHover
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                self?.updateMouseMovedMonitor()
+            }
+            .store(in: &c)
 
         if let appState, let visibleSection = appState.menuBarManager.section(withName: .visible) {
             // In fullscreen mode, the menu bar slides down from the top on hover. Observe the
@@ -178,7 +194,9 @@ extension HIDEventManager {
     private func handleShowOnClick(appState: AppState, screen: NSScreen) {
         guard
             appState.settings.general.showOnClick,
-            isMouseInsideEmptyMenuBarSpace(appState: appState, screen: screen)
+            isMouseInsideEmptyMenuBarSpace(appState: appState, screen: screen),
+            let mouseLocation = MouseHelpers.locationCoreGraphics,
+            !appState.itemManager.mayBeIndicator(at: mouseLocation)
         else {
             return
         }
@@ -287,14 +305,18 @@ extension HIDEventManager {
     // MARK: Handle Secondary Context Menu
 
     private func handleSecondaryContextMenu(appState: AppState, screen: NSScreen) {
+        guard
+            appState.settings.advanced.enableSecondaryContextMenu,
+            isMouseInsideEmptyMenuBarSpace(appState: appState, screen: screen),
+            let mouseLocation = MouseHelpers.locationAppKit,
+            let itemLocation = MouseHelpers.locationCoreGraphics,
+            !appState.itemManager.mayBeIndicator(at: itemLocation),
+            // The items may not be in the cache yet.
+            !appState.itemManager.isRearranging
+        else {
+            return
+        }
         Task {
-            guard
-                appState.settings.advanced.enableSecondaryContextMenu,
-                isMouseInsideEmptyMenuBarSpace(appState: appState, screen: screen),
-                let mouseLocation = MouseHelpers.locationAppKit
-            else {
-                return
-            }
             // Delay prevents the menu from immediately closing.
             try await Task.sleep(for: .milliseconds(100))
             appState.menuBarManager.showSecondaryContextMenu(at: mouseLocation)
@@ -306,6 +328,7 @@ extension HIDEventManager {
     private func handleMenuBarItemDragStop() {
         if isDraggingMenuBarItem {
             isDraggingMenuBarItem = false
+            appState?.itemManager.handleDragStop()
         }
     }
 
@@ -321,6 +344,11 @@ extension HIDEventManager {
         }
 
         isDraggingMenuBarItem = true
+        if let mouseLocation = MouseHelpers.locationCoreGraphics {
+            // By now, the mouse has already moved a bit.
+            let start = CGPoint(x: mouseLocation.x - event.deltaX, y: mouseLocation.y - event.deltaY)
+            appState.itemManager.handleDragStart(at: start)
+        }
     }
 
     // MARK: Handle Show On Hover
@@ -482,7 +510,7 @@ extension HIDEventManager {
     func isMouseInsideApplicationMenu(appState: AppState, screen: NSScreen) -> Bool {
         guard
             let mouseLocation = MouseHelpers.locationCoreGraphics,
-            var applicationMenuFrame = screen.getApplicationMenuFrame()
+            var applicationMenuFrame = screen.getApplicationMenuFrame(near: mouseLocation)
         else {
             return false
         }
@@ -519,9 +547,10 @@ extension HIDEventManager {
     /// the bounds of an empty space in the menu bar.
     func isMouseInsideEmptyMenuBarSpace(appState: AppState, screen: NSScreen) -> Bool {
         isMouseInsideMenuBar(appState: appState, screen: screen) &&
-        !isMouseInsideApplicationMenu(appState: appState, screen: screen) &&
+        !isMouseInsideNotch(appState: appState, screen: screen) &&
         !isMouseInsideMenuBarItem(appState: appState, screen: screen) &&
-        !isMouseInsideNotch(appState: appState, screen: screen)
+        // This may have to ask the app, so do it last.
+        !isMouseInsideApplicationMenu(appState: appState, screen: screen)
     }
 
     /// A Boolean value that indicates whether the mouse pointer is within
@@ -548,27 +577,5 @@ extension HIDEventManager {
             return false
         }
         return iceIconFrame.contains(mouseLocation)
-    }
-}
-
-// MARK: - EventMonitor Helpers
-
-/// Helper protocol to enable group operations across event
-/// monitoring types.
-@MainActor
-private protocol EventMonitorProtocol {
-    func start()
-    func stop()
-}
-
-extension EventMonitor: EventMonitorProtocol { }
-
-extension EventTap: EventMonitorProtocol {
-    fileprivate func start() {
-        enable()
-    }
-
-    fileprivate func stop() {
-        disable()
     }
 }

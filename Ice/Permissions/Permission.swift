@@ -5,6 +5,7 @@
 
 import Combine
 import Cocoa
+import SwiftUI
 
 // MARK: - Permission
 
@@ -23,6 +24,9 @@ class Permission: ObservableObject, Identifiable {
 
     /// A Boolean value that indicates if the app can work without this permission.
     let isRequired: Bool
+
+    /// The title of the button that requests the permission.
+    var requestTitle: LocalizedStringKey { "Grant Permission" }
 
     /// The URL of the settings pane to open.
     private let settingsURL: URL?
@@ -124,15 +128,28 @@ class Permission: ObservableObject, Identifiable {
 // MARK: - AccessibilityPermission
 
 final class AccessibilityPermission: Permission {
+    override var requestTitle: LocalizedStringKey {
+        Self.isOverride ? "Open System Settings" : super.requestTitle
+    }
+
+    /// A Boolean value that indicates whether macOS has moved this permission
+    /// to "System & App Protection Override". It doesn't ask for that one, so
+    /// the user has to add the app.
+    private static let isOverride = if #available(macOS 27.3, *) { true } else { false }
+
     init() {
         super.init(
-            title: "Accessibility",
+            title: Self.isOverride ? "System & App Protection Override" : "Accessibility",
             details: [
                 "Get real-time information about the menu bar.",
-                "Arrange menu bar items.",
-            ],
+                "Open menu bar items.",
+            ] + (Self.isOverride ? [
+                "For this, click +, choose Melt, then “Override System Protections”.",
+            ] : []),
             isRequired: true,
-            settingsURL: nil,
+            settingsURL: Self.isOverride
+                ? URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")
+                : nil,
             check: {
                 AXHelpers.isProcessTrusted()
             },
@@ -162,5 +179,53 @@ final class ScreenRecordingPermission: Permission {
                 ScreenCapture.requestPermissions()
             }
         )
+    }
+}
+
+// MARK: - FilePermission
+
+/// The permission to access one of the files in which macOS keeps its
+/// settings for the menu bar.
+final class FilePermission: Permission {
+    override var requestTitle: LocalizedStringKey { "Choose File…" }
+
+    init(_ file: ProtectedFile) {
+        file.restoreAccess()
+        super.init(
+            title: file.title,
+            details: file.details,
+            isRequired: true,
+            settingsURL: nil,
+            check: {
+                file.isAccessible
+            },
+            request: {
+                file.requestAccess()
+            }
+        )
+    }
+}
+
+private extension ProtectedFile {
+    var title: String {
+        switch self {
+        case .allowList: "Menu Bar Switches"
+        case .positions: "Menu Bar Order"
+        }
+    }
+
+    var details: [String] {
+        switch self {
+        case .allowList:
+            [
+                "Hide items the way System Settings does.",
+                "For this, choose the file that stores its switches.",
+            ]
+        case .positions:
+            [
+                "Change the order of items, without dragging them.",
+                "For this, choose the file that stores their positions.",
+            ]
+        }
     }
 }

@@ -5,6 +5,7 @@
 - [Melt shows app icons instead of pictures of the items](#melt-shows-app-icons-instead-of-pictures-of-the-items)
 - [Nothing gets hidden](#nothing-gets-hidden)
 - [An item can't be hidden or moved](#an-item-cant-be-hidden-or-moved)
+- [An item is still missing after Melt was removed](#an-item-is-still-missing-after-melt-was-removed)
 - [Changing the spacing didn't affect an app](#changing-the-spacing-didnt-affect-an-app)
 
 ## Melt's icon disappears
@@ -32,13 +33,17 @@ Melt can only take a picture of an item while it's visible. If a hidden item has
 
 ## Nothing gets hidden
 
-Look for a warning in Melt's settings, under `Menu Bar Layout`. Make sure that no similar app is running, such as Ice, Thaw, or Bartender.
+Look for a warning in Melt's settings, under `Menu Bar Layout`. Melt needs access to two files of macOS, which you can grant under `Advanced`. Make sure that no similar app is running, such as Ice, Thaw, or Bartender.
 
 ## An item can't be hidden or moved
 
-macOS doesn't allow the clock and Control Center to be moved. Other items can't be moved if their app prevents it, or if it's busy.
+macOS adds a switch for an app once it has shown one of its items, and Melt can only hide items that have one. If Melt says that macOS can't hide an item yet, log out and back in. This can also happen if you moved the app to another folder.
 
-Melt moves an item by dragging it, so it may fail if you use the mouse at the same time. Try again, or hold ⌘ Command and drag the item yourself. Hidden items have to be to the left of the visible ones, and always-hidden items to the left of those.
+macOS doesn't allow the clock and Control Center to be moved.
+
+## An item is still missing after Melt was removed
+
+Melt turns all items back on when it quits. If it couldn't, for example because it crashed, go to `System Settings` › `Menu Bar` and turn the item on there.
 
 ## Changing the spacing didn't affect an app
 

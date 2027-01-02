@@ -70,10 +70,6 @@ final class SpacerManager: ObservableObject {
     private func makeStatusItem(for spacer: MenuBarSpacer) -> NSStatusItem {
         // macOS uses the name to remember the position.
         let name = "Melt.Spacer.\(spacer.id)"
-        if ControlItemDefaults[.preferredPosition, name] == nil {
-            // By default, new items are added next to the hidden ones.
-            ControlItemDefaults[.preferredPosition, name] = SectionDivider.position(after: "Hidden")
-        }
         let item = NSStatusBar.system.statusItem(withLength: 0)
         item.autosaveName = name
         item.button?.setAccessibilityIdentifier(name)

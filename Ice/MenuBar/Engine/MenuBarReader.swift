@@ -20,6 +20,14 @@ struct MenuBarSnapshot: Sendable {
     /// The frame of that arrow. Clicking it shows them to the left of the
     /// others, in place of the menus of the frontmost app.
     var arrowFrame: CGRect?
+
+    /// Where macOS draws anything, including its own indicators and the items
+    /// of apps that didn't respond.
+    var drawnFrames = [CGRect]()
+
+    /// Whether every app with an item in the menu bar has responded. Apps don't
+    /// while they're busy, such as with an open menu.
+    var isComplete = true
 }
 
 /// Reads the menu bar using the Accessibility API.
@@ -85,29 +93,6 @@ enum MenuBarReader {
         return (items, arrow)
     }
 
-    /// Returns the center of the given divider's marker, and of all visible
-    /// items that don't belong to a divider. Also returns whether there are
-    /// items that don't fit.
-    @concurrent
-    nonisolated static func readMarker(
-        _ identifier: String,
-        on display: CGDirectDisplayID?
-    ) async -> (marker: CGFloat?, items: [CGFloat], isOverflowing: Bool) {
-        var marker: CGFloat?
-        var items = [CGFloat]()
-        let drawnItems = drawnItems(on: display).items
-        for item in drawnItems where !item.isOverflowing {
-            let isOwn = item.pid == ProcessInfo.processInfo.processIdentifier
-            let itemIdentifier = isOwn ? item.element.identifier : nil
-            if itemIdentifier == identifier {
-                marker = item.frame.midX
-            } else if itemIdentifier?.hasPrefix(SectionDivider.identifierPrefix) != true {
-                items.append(item.frame.midX)
-            }
-        }
-        return (marker, items.sorted(), drawnItems.contains(where: \.isOverflowing))
-    }
-
     /// The position of an item, and the process it belongs to.
     struct DrawnPosition: Hashable, Sendable {
         let pid: pid_t
@@ -135,7 +120,12 @@ enum MenuBarReader {
             return await group.reduce(into: []) { $0 += $1 }
         }
 
-        var snapshot = MenuBarSnapshot(arrowFrame: arrowFrame)
+        var snapshot = MenuBarSnapshot(arrowFrame: arrowFrame, drawnFrames: drawnItems.map(\.frame))
+        let appPIDs = Set(apps.lazy.filter { $0.bundleID != agentBundleID }.map(\.pid))
+            .subtracting([ProcessInfo.processInfo.processIdentifier])
+        snapshot.isComplete = drawnItems.allSatisfy { drawn in
+            !appPIDs.contains(drawn.pid) || results.contains { $0.0.ownerPID == drawn.pid && $0.0.bounds == drawn.frame }
+        }
         for (item, element, isOverflowing) in results.sorted(by: { $0.0.bounds.minX < $1.0.bounds.minX }) {
             snapshot.items.append(item)
             snapshot.elements[item.tag] = element
@@ -170,6 +160,8 @@ enum MenuBarReader {
 
         let overflowingFrames = Set(drawn.lazy.filter(\.isOverflowing).map(\.frame))
 
+        let isPrivacyIndicator = app.bundleID.map(HideUnit.app) == .privacyIndicator
+
         return candidates.enumerated().map { index, candidate in
             let isOverflowing = frames[index].map(overflowingFrames.contains) ?? false
             // Labels often contain live information, such as the weather, so
@@ -183,12 +175,15 @@ enum MenuBarReader {
             } else if candidates.count > 1 {
                 displayName += " (\(candidate.element.label ?? String(index + 1)))"
             }
+            if isPrivacyIndicator {
+                displayName = "System & App Protection Override"
+            }
             let item = MenuBarItem(
                 tag: MenuBarItemTag(namespace: namespace, title: title),
                 ownerPID: app.pid,
                 bounds: frames[index] ?? candidate.frame,
                 isOnScreen: frames[index] != nil && !isOverflowing,
-                unit: app.bundleID.map { bundleID in
+                unit: isPrivacyIndicator ? nil : app.bundleID.map { bundleID in
                     candidates.count > 1 ? .item(bundleID: bundleID, title: title) : .app(bundleID)
                 },
                 displayName: displayName
@@ -221,7 +216,7 @@ enum MenuBarReader {
     private nonisolated static func ownItem(_ drawn: DrawnItem) -> (MenuBarItem, AXElement, Bool)? {
         guard
             let identifier = drawn.element.identifier,
-            !identifier.hasPrefix(SectionDivider.identifierPrefix)
+            !identifier.hasPrefix(ItemDivider.identifierPrefix)
         else {
             return nil
         }
@@ -239,16 +234,30 @@ enum MenuBarReader {
 
     /// Creates a stand-in for one of Apple's items while it is hidden.
     ///
-    /// Apple's items have no app that could list them, so they are unknown to
-    /// the system for as long as they're hidden.
-    nonisolated static func hiddenSystemItem(_ item: SystemItem) -> MenuBarItem {
-        MenuBarItem(
-            tag: MenuBarItemTag(namespace: .menuBarAgent, title: item.accessibilityIdentifier),
+    /// These have no app that could list them, or none that is running, so they
+    /// are unknown to the system for as long as they're hidden.
+    nonisolated static func hiddenItem(for unit: HideUnit) -> MenuBarItem? {
+        let (tag, displayName): (MenuBarItemTag, String)
+        switch unit {
+        case .system(let item):
+            tag = MenuBarItemTag(namespace: .menuBarAgent, title: item.accessibilityIdentifier)
+            displayName = item.displayName
+        case .app(let bundleID):
+            guard PreferenceSwitch(unit: unit)?.agent != nil else {
+                return nil
+            }
+            tag = MenuBarItemTag(namespace: .optional(bundleID), title: "Item")
+            displayName = "Weather"
+        case .item:
+            return nil
+        }
+        return MenuBarItem(
+            tag: tag,
             ownerPID: 0,
             bounds: CGRect(x: 0, y: 0, width: 30, height: 24),
             isOnScreen: false,
-            unit: .system(item),
-            displayName: item.displayName
+            unit: unit,
+            displayName: displayName
         )
     }
 }

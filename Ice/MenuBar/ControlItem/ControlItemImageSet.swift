@@ -14,6 +14,7 @@ struct ControlItemImageSet: Codable, Hashable, Identifiable {
         case dot = "Dot"
         case ellipsis = "Ellipsis"
         case iceCube = "Ice Cube"
+        case meltCube = "Melt Cube"
         case sunglasses = "Sunglasses"
         case custom = "Custom"
     }
@@ -74,6 +75,11 @@ extension ControlItemImageSet {
             name: .iceCube,
             hidden: .catalog("IceCubeStroke"),
             visible: .catalog("IceCubeFill")
+        ),
+        ControlItemImageSet(
+            name: .meltCube,
+            hidden: .catalog("MeltCubeStroke"),
+            visible: .catalog("MeltCubeFill")
         ),
         ControlItemImageSet(
             name: .sunglasses,

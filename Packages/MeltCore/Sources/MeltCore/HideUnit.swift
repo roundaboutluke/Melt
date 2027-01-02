@@ -23,8 +23,15 @@ public enum HideUnit: Hashable, Sendable {
         }
     }
 
-    /// A Boolean value that indicates whether macOS doesn't allow the item to
-    /// be moved, which means that it can't be hidden by a divider.
+    /// The process that shows which apps have recently used System & App
+    /// Protection Override. It's a privacy warning that macOS doesn't allow to be
+    /// hidden, so it isn't part of any layout. Its process is signed with
+    /// `com.apple.private.menubar.disable-user-hiding`, which also keeps it in the
+    /// menu bar when the items next to it don't fit.
+    public static let privacyIndicator = HideUnit.app("com.apple.accessibility.AXVisualSupportAgent")
+
+    /// A Boolean value that indicates whether the item can't be moved or turned
+    /// off, so that hiding it takes a ``VisibilityPlan``.
     public var isPinned: Bool {
         if case .system(let item) = self { item.isPinned } else { false }
     }
@@ -46,6 +53,15 @@ public enum SystemItem: Int, CaseIterable, Codable, Sendable {
     case screenMirroring = 7
     case controlCenter = 8
 
+    // These aren't part of that enumeration.
+    case airDrop = 100
+    case focus = 101
+    case nowPlaying = 102
+    case userSwitcher = 103
+    case timer = 104
+    case timeMachine = 105
+    case vpn = 106
+
     /// The prefix shared by the accessibility identifiers of Apple's items.
     public static let identifierPrefix = "com.apple.menuextra."
 
@@ -62,15 +78,54 @@ public enum SystemItem: Int, CaseIterable, Codable, Sendable {
         case .battery: "battery"
         case .bluetooth: "bluetooth"
         case .clock: "clock"
-        case .displays: "displays"
+        case .displays: "display"
         case .keyboard: "keyboard"
-        case .sound: "volume"
+        case .sound: "sound"
         case .wifi: "wifi"
-        case .screenMirroring: "screenmirroring"
+        case .screenMirroring: "screen-mirroring"
         case .controlCenter: "controlcenter"
+        case .airDrop: "airdrop"
+        case .focus: "focusmode"
+        case .nowPlaying: "now-playing"
+        case .userSwitcher: "user"
+        case .timer: "timer"
+        case .timeMachine: "timemachine"
+        case .vpn: "vpn"
         }
         return Self.identifierPrefix + suffix
     }
+
+    /// The key that Control Center uses for the item in its preferences, or
+    /// `nil` if the item can't be turned off.
+    public var preferenceKey: String? {
+        isPinned ? nil : moduleName
+    }
+
+    /// The name that macOS uses for the item in its preferences.
+    var moduleName: String {
+        switch self {
+        case .battery: "Battery"
+        case .bluetooth: "Bluetooth"
+        case .clock: "Clock"
+        case .displays: "Display"
+        case .keyboard: "KeyboardBrightness"
+        case .sound: "Sound"
+        case .wifi: "WiFi"
+        case .screenMirroring: "ScreenMirroring"
+        case .controlCenter: "BentoBox-0"
+        case .airDrop: "AirDrop"
+        case .focus: "FocusModes"
+        case .nowPlaying: "NowPlaying"
+        case .userSwitcher: "UserSwitcher"
+        case .timer: "Timer"
+        case .timeMachine: "TimeMachine"
+        case .vpn: "VPN"
+        }
+    }
+
+    /// A Boolean value that indicates whether the item can be hidden by a
+    /// ``VisibilityPlan``.
+    var isRestrictable: Bool { rawValue < 100 }
 
     public var displayName: String {
         switch self {
@@ -83,6 +138,13 @@ public enum SystemItem: Int, CaseIterable, Codable, Sendable {
         case .wifi: "Wi-Fi"
         case .screenMirroring: "Screen Mirroring"
         case .controlCenter: "Control Center"
+        case .airDrop: "AirDrop"
+        case .focus: "Focus"
+        case .nowPlaying: "Now Playing"
+        case .userSwitcher: "Fast User Switching"
+        case .timer: "Timer"
+        case .timeMachine: "Time Machine"
+        case .vpn: "VPN"
         }
     }
 
@@ -98,6 +160,13 @@ public enum SystemItem: Int, CaseIterable, Codable, Sendable {
         case .wifi: "wifi"
         case .screenMirroring: "rectangle.on.rectangle"
         case .controlCenter: "switch.2"
+        case .airDrop: "dot.radiowaves.up.forward"
+        case .focus: "moon.fill"
+        case .nowPlaying: "play.circle"
+        case .userSwitcher: "person.crop.circle"
+        case .timer: "timer"
+        case .timeMachine: "clock.arrow.circlepath"
+        case .vpn: "network"
         }
     }
 

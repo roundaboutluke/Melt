@@ -165,19 +165,17 @@ final class MenuBarManager: ObservableObject {
                         return
                     }
 
-                    // Get the application menu frame for the display.
-                    guard let applicationMenuFrame = screen.getApplicationMenuFrame() else {
-                        return
-                    }
-
                     Task {
                         // Let the menu bar settle, then get the items.
                         try? await Task.sleep(for: .milliseconds(150))
-                        await appState.itemManager.cacheItems()
+                        await appState.itemManager.refreshItems()
                         let items = appState.itemManager.itemCache.managedItems.filter(\.isOnScreen)
 
                         // Get the leftmost item on the screen.
-                        guard let leftmostItem = items.min(by: { $0.bounds.minX < $1.bounds.minX }) else {
+                        guard
+                            let leftmostItem = items.min(by: { $0.bounds.minX < $1.bounds.minX }),
+                            let applicationMenuFrame = screen.getApplicationMenuFrame(near: leftmostItem.bounds.origin)
+                        else {
                             return
                         }
 
@@ -224,15 +222,9 @@ final class MenuBarManager: ObservableObject {
     /// Returns a Boolean value that indicates whether the given display
     /// has a valid menu bar.
     func hasValidMenuBar(in windows: [WindowInfo], for display: CGDirectDisplayID) -> Bool {
-        guard
-            let window = WindowInfo.menuBarWindow(from: windows, for: display),
-            let element = AXHelpers.element(at: window.bounds.origin),
-            let pid = AXHelpers.pid(of: element)
-        else {
-            return false
-        }
         // The menu bar is covered by a transparent window that contains the items.
-        return NSRunningApplication(processIdentifier: pid)?.bundleIdentifier == MenuBarReader.agentBundleID
+        WindowInfo.menuBarWindow(from: windows, for: display) != nil &&
+            WindowInfo.menuBarAgentWindow(from: windows, for: display) != nil
     }
 
     /// Shows the secondary context menu.

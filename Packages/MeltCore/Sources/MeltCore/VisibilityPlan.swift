@@ -6,7 +6,7 @@
 import Foundation
 
 /// What the menu bar should show right now, as far as it can't be achieved by
-/// moving items. This is only used for the clock and Control Center.
+/// turning items off. This is only used for the clock and Control Center.
 ///
 /// macOS takes an *allow* list, while people think in terms of what to *hide*.
 /// This type is the translation between the two.
@@ -66,7 +66,7 @@ public struct VisibilityPlan: Hashable, Sendable {
                 !SystemItem.hostBundleIDs.contains(bundleID) &&
                 input.runningBundleIDs.contains(bundleID)
             case .item:
-                false // Only dividers can hide individual items.
+                false // This only works for whole apps.
             case .system:
                 true
             }
@@ -76,7 +76,7 @@ public struct VisibilityPlan: Hashable, Sendable {
         }
 
         self.concealed = concealed
-        self.allowedSystemItems = Set(SystemItem.allCases).filter { !concealed.contains(.system($0)) }
+        self.allowedSystemItems = Set(SystemItem.allCases.filter(\.isRestrictable)).filter { !concealed.contains(.system($0)) }
         self.allowedBundleIDs = input.runningBundleIDs
             .union(SystemItem.hostBundleIDs)
             .union([input.ownBundleID])

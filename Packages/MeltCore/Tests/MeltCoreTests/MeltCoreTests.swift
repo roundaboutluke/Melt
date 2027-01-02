@@ -26,7 +26,7 @@ private let battery = HideUnit.system(.battery)
         #expect(SystemItem(accessibilityIdentifier: "com.apple.menuextra.clock")?.rawValue == 2)
         #expect(SystemItem(accessibilityIdentifier: "com.apple.menuextra.wifi")?.rawValue == 6)
         #expect(SystemItem(accessibilityIdentifier: "com.apple.menuextra.controlcenter")?.rawValue == 8)
-        #expect(SystemItem(accessibilityIdentifier: "com.apple.menuextra.focus") == nil)
+        #expect(SystemItem(accessibilityIdentifier: "com.apple.menuextra.other") == nil)
     }
 }
 
@@ -88,7 +88,7 @@ private let battery = HideUnit.system(.battery)
         let plan = try #require(plan(SectionLayout(hidden: [a, battery])))
         #expect(!plan.allowedBundleIDs.contains("a"))
         #expect(plan.allowedBundleIDs.isSuperset(of: ["b", "c", melt]))
-        #expect(plan.allowedSystemItems == Set(SystemItem.allCases).subtracting([.battery]))
+        #expect(plan.allowedSystemItems == Set(SystemItem.allCases.filter(\.isRestrictable)).subtracting([.battery]))
     }
 
     @Test func revealingHiddenKeepsAlwaysHiddenConcealed() throws {
@@ -211,60 +211,6 @@ private let battery = HideUnit.system(.battery)
 
 // MARK: - Dividers
 
-@Suite struct ArrangementTests {
-    private func apply(_ moves: [Arrangement.Move<String>], to order: [String]) -> [String] {
-        moves.reduce(into: order) { order, move in
-            order.removeAll { $0 == move.id }
-            switch move.destination {
-            case .before(let other): order.insert(move.id, at: order.firstIndex(of: other)!)
-            case .after(let other): order.insert(move.id, at: order.firstIndex(of: other)! + 1)
-            }
-        }
-    }
-
-    private func items(_ text: String) -> [(id: String, rank: Int)] {
-        // "a2 b0": item "a" has rank 2, item "b" has rank 0.
-        text.split(separator: " ").map { (String($0.dropLast()), Int(String($0.last!))!) }
-    }
-
-    @Test func sortedItemsStay() {
-        #expect(Arrangement.moves(sorting: items("a0 b0 c1 d2 e2")).isEmpty)
-        #expect(Arrangement.moves(sorting: items("")).isEmpty)
-    }
-
-    @Test func movesAsLittleAsPossible() {
-        // Hiding one item in the middle only takes moving that item.
-        let moves = Arrangement.moves(sorting: items("a1 b2 c2 d1 e2 f2"))
-        #expect(moves == [.init(id: "d", destination: .before("b"))])
-    }
-
-    @Test func showsItemNextToVisibleItems() {
-        let moves = Arrangement.moves(sorting: items("a2 b1 c1 d2 e2"))
-        #expect(apply(moves, to: ["a", "b", "c", "d", "e"]) == ["b", "c", "a", "d", "e"])
-    }
-
-    @Test func neverMovesPinnedItems() {
-        let moves = Arrangement.moves(sorting: items("a2 b2 c2 p1 q2"), pinned: ["p", "q"])
-        #expect(!moves.contains { ["p", "q"].contains($0.id) })
-    }
-
-    @Test func keepsOrderOfItemsThatMoveTogether() {
-        let order = items("v2 w2 x2 a1 b1")
-        #expect(apply(Arrangement.moves(sorting: order), to: order.map(\.id)) == ["a", "b", "v", "w", "x"])
-    }
-
-    /// Every possible arrangement of five items ends up sorted.
-    @Test func sortsEverything() {
-        for code in 0..<243 {
-            let ranks = (0..<5).map { code / Int(pow(3, Double($0))) % 3 }
-            let order = zip(["a", "b", "c", "d", "e"], ranks).map { (id: $0, rank: $1) }
-            let rank = Dictionary(uniqueKeysWithValues: order.map { ($0.id, $0.rank) })
-            let result = apply(Arrangement.moves(sorting: order), to: order.map(\.id)).map { rank[$0]! }
-            #expect(result == result.sorted(), "\(ranks)")
-        }
-    }
-}
-
 @Suite struct DividerMetricsTests {
     /// macOS 27.0 ignores items wider than half of the display, including 16
     /// points of padding.
@@ -298,5 +244,150 @@ private let battery = HideUnit.system(.battery)
         var layout = SectionLayout(hidden: [b])
         layout.split(app: "a", into: [one])
         #expect(layout.hidden == [b])
+    }
+}
+
+@Suite struct ConcealedUnitsTests {
+    private let item = HideUnit.item(bundleID: "a", title: "1")
+
+    @Test func sectionsAreRevealedSeparately() {
+        let layout = SectionLayout(hidden: [a, battery], alwaysHidden: [b])
+        #expect(layout.concealedUnits(revealing: []) == [a, battery, b])
+        #expect(layout.concealedUnits(revealing: [.hidden]) == [b])
+        #expect(layout.concealedUnits(revealing: [.hidden, .alwaysHidden]).isEmpty)
+    }
+
+    @Test func shownItemKeepsItsAppVisible() {
+        #expect(SectionLayout(hidden: [a, b]).concealedUnits(revealing: [], showing: [item]) == [b])
+        #expect(SectionLayout(hidden: [item, b]).concealedUnits(revealing: [], showing: [a]) == [b])
+    }
+}
+
+@Suite struct AllowListTests {
+    private func entry(_ isAllowed: Bool, locations: [[String: Any]] = []) -> [String: Any] {
+        ["isAllowed": isAllowed, "location": ["somethingNew": 1], "menuItemLocations": locations]
+    }
+
+    private func bundle(_ id: String) -> [String: Any] { ["bundle": ["_0": id]] }
+
+    private func list(_ contents: [Any]) throws -> AllowList {
+        try #require(AllowList(data: PropertyListSerialization.data(fromPropertyList: contents, format: .binary, options: 0)))
+    }
+
+    @Test func onlyChangesWhetherItIsAllowed() throws {
+        let other: [String: Any] = ["adhocBinary": ["_0": ["relative": "file:///tmp/X.app/Contents/MacOS/X"]]]
+        var list = try list([bundle("a"), entry(true, locations: [bundle("a")]), other, entry(true)])
+        list.setAllowed(false, for: "a")
+        list.setAllowed(false, for: "missing")
+        #expect(list.isAllowed("a") == false)
+        #expect(list.isAllowed("missing") == nil)
+
+        let result = try PropertyListSerialization.propertyList(from: list.encoded(), format: nil) as? NSArray
+        #expect(result == [bundle("a"), entry(false, locations: [bundle("a")]), other, entry(true)] as NSArray)
+    }
+
+    @Test func findsHelpersUnlessTheyHaveTheirOwnEntry() throws {
+        let helper = AllowList.App(bundleID: "a.helper")
+        let shared = entry(true, locations: [bundle("a"), bundle("a.helper")])
+        let own = entry(true, locations: [bundle("a.helper")])
+        #expect(try list([bundle("a"), shared]).entries(for: helper) == ["a"])
+        #expect(try list([bundle("a"), shared, bundle("a.helper"), own]).entries(for: helper) == ["a.helper"])
+        #expect(try list([bundle("a"), shared]).entries(for: .init(bundleID: "b")).isEmpty)
+    }
+
+    @Test func findsUnsignedAppsByPath() throws {
+        let url = "file:///tmp/My%20App.app/Contents/MacOS/X"
+        let binary = ["adhocBinary": ["_0": ["relative": url]]]
+        for key in [binary, bundle("x")] {
+            let list = try list([key, entry(false, locations: [binary])])
+            #expect(list.entries(for: .init(bundleID: "x", path: "/tmp/My App.app")).count == 1)
+            // It doesn't control a copy of the app.
+            #expect(list.entries(for: .init(bundleID: "x", path: "/tmp/My")).isEmpty)
+        }
+        #expect(try list([binary, entry(false)]).isAllowed(url) == false)
+    }
+
+    @Test func toleratesUnknownContents() throws {
+        for contents in [[], ["odd"], [1, 2, 3], [["bundle": "x"], ["isAllowed": "maybe"]]] as [[Any]] {
+            var list = try list(contents)
+            list.setAllowed(false, for: "x")
+            #expect(list.isAllowed("x") == nil)
+            #expect(list.entries(for: .init(bundleID: "x")).isEmpty)
+        }
+    }
+}
+
+@Suite struct SwitchJournalTests {
+    private let wifi = PreferenceSwitch(unit: .system(.wifi))!
+
+    @Test func restoresWhatItChanged() {
+        var journal = SwitchJournal()
+        let hide = journal.update(hiding: ["a"], preferences: [wifi], isAllowed: { _ in true }, value: { _ in nil })
+        #expect(hide.entriesToHide == ["a"] && hide.preferencesToHide == [wifi])
+
+        let again = journal.update(hiding: ["a"], preferences: [wifi], isAllowed: { _ in false }, value: { _ in 8 })
+        #expect(again.isEmpty)
+
+        let show = journal.update(hiding: [], preferences: [], isAllowed: { _ in false }, value: { _ in 8 })
+        #expect(show.entriesToShow == ["a"] && show.preferencesToRestore == [wifi: PreferenceSwitch.missing])
+        #expect(journal == SwitchJournal())
+    }
+
+    @Test func leavesWhatTheUserTurnedOff() {
+        var journal = SwitchJournal()
+        #expect(journal.update(hiding: ["a"], preferences: [wifi], isAllowed: { _ in false }, value: { _ in 8 }).isEmpty)
+        #expect(journal.update(hiding: [], preferences: [], isAllowed: { _ in false }, value: { _ in 8 }).isEmpty)
+    }
+
+    @Test func leavesWhatTheUserTurnedOn() {
+        var journal = SwitchJournal()
+        _ = journal.update(hiding: ["a"], preferences: [wifi], isAllowed: { _ in true }, value: { _ in 2 })
+        #expect(journal.update(hiding: ["a"], preferences: [wifi], isAllowed: { _ in true }, value: { _ in 2 }).isEmpty)
+        #expect(journal.update(hiding: [], preferences: [], isAllowed: { _ in true }, value: { _ in 18 }).isEmpty)
+    }
+
+    @Test func hidesVisibleItemsAgainAfterForgettingThem() {
+        var journal = SwitchJournal()
+        _ = journal.update(hiding: ["a", "b"], preferences: [wifi], isAllowed: { _ in true }, value: { _ in 2 })
+        journal.forgetVisibleItems(isAllowed: { $0 == "a" }, value: { _ in 2 })
+        #expect(journal.entries == ["b"] && journal.preferences.isEmpty)
+    }
+
+    @Test func identifiersAreUnique() {
+        #expect(Set(PreferenceSwitch.all.map(\.id)).count == PreferenceSwitch.all.count)
+        #expect(PreferenceSwitch(unit: .system(.clock)) == nil)
+        #expect(PreferenceSwitch(unit: a) == nil)
+    }
+}
+
+@Suite struct ItemPositionsTests {
+    @Test func findsKeysFromLeftToRight() {
+        let positions = ItemPositions(["status:a::Item-0": 10, "status:a::Item-1": 20, "status:ab::Item-0": 5, "module:Battery": 3])
+        #expect(positions.keys(for: a) == ["status:a::Item-1", "status:a::Item-0"])
+        #expect(positions.keys(for: battery) == ["module:Battery"])
+        #expect(positions.keys(for: b).isEmpty)
+    }
+
+    @Test func placesItemsNextToOthers() {
+        let positions = ItemPositions(["x": 50, "left": 30, "right": 10])
+        let drawn = ["x", "left", "right"]
+        #expect(positions.moving(["x"], to: .left, of: "right", drawn: drawn) == ["x": 20])
+        #expect(positions.moving(["x"], to: .right, of: "left", drawn: drawn) == ["x": 20])
+        #expect(positions.moving(["x"], to: .left, of: "left", drawn: drawn) == ["x": 40])
+        #expect(positions.moving(["x"], to: .right, of: "right", drawn: drawn) == ["x": 5])
+        #expect(positions.moving(["x"], to: .left, of: "missing", drawn: drawn) == nil)
+    }
+
+    @Test func makesRoomBetweenItemsAtTheSamePosition() {
+        let positions = ItemPositions(["a": 40, "b": 30, "c": 30, "x": 5])
+        let result = positions.moving(["x"], to: .left, of: "b", drawn: ["a", "c", "b", "x"])
+        #expect(result == ["a": 60, "c": 50, "x": 40])
+    }
+
+    @Test func separatesItemsFromOthers() {
+        let positions = ItemPositions(["a": 50, "b": 30, "c": 10, "Melt.Divider.0": 99])
+        #expect(positions.position(separating: ["a"]) == 40)
+        #expect(positions.position(separating: ["b"]) == nil)
+        #expect(positions.positions(leftOfOthers: ["c", "b"]) == ["c": 60, "b": 70])
     }
 }

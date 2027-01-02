@@ -150,8 +150,13 @@ extension WindowInfo {
 
     /// Returns the window that the items in the menu bar are drawn in.
     static func menuBarAgentWindow(for display: CGDirectDisplayID) -> WindowInfo? {
+        menuBarAgentWindow(from: createWindows(), for: display)
+    }
+
+    /// Returns the window that the items in the menu bar are drawn in.
+    static func menuBarAgentWindow(from windows: [WindowInfo], for display: CGDirectDisplayID) -> WindowInfo? {
         let displayBounds = CGDisplayBounds(display)
-        return createWindows().first { window in
+        return windows.first { window in
             window.owningApplication?.bundleIdentifier == "com.apple.MenuBarAgent" &&
             window.layer == kCGMainMenuWindowLevel &&
             displayBounds.contains(window.bounds)
