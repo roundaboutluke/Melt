@@ -50,9 +50,15 @@ macOS protects the two files, which hold its own settings for the menu bar. Choo
 
 ### The “System & App Protection Override” indicator
 
-macOS 27.3 shows this in the menu bar while an app uses the permission, and for about 20 seconds after. Melt only reads the menu bar if it has to, so you'll see it after you open Melt, when you first show the hidden items or click an app's menus, when you click items in the Melt Bar, and while the settings are open.
+macOS 27.3 shows a Live Activity in the menu bar while an app uses the permission, and for about 15 seconds after. A minute later, it's replaced by an icon that stands for recent use. Melt triggers this when it reads the menu bar, which it only does if it has to:
 
-If you'd rather not see it, turn off `Live Activity` for Melt in `System & App Protection Override`. According to Apple, the activity of apps still appears in the menu bar in some form.
+- when you open Melt
+- when you first show the hidden items, or an app with an item was opened or has quit since
+- when you ⌘-drag items, or use the Melt Bar, search, or Melt's settings
+
+If you'd rather not see the Live Activity, turn it off for Melt in `System & App Protection Override`. macOS always shows the icon.
+
+Clicks right next to the items don't show the hidden ones, as that's where macOS puts its indicators.
 
 ## Limitations
 

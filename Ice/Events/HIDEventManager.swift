@@ -194,20 +194,16 @@ extension HIDEventManager {
     private func handleShowOnClick(appState: AppState, screen: NSScreen) {
         guard
             appState.settings.general.showOnClick,
-            isMouseInsideEmptyMenuBarSpace(appState: appState, screen: screen)
+            isMouseInsideEmptyMenuBarSpace(appState: appState, screen: screen),
+            let mouseLocation = MouseHelpers.locationCoreGraphics,
+            !appState.itemManager.mayBeIndicator(at: mouseLocation)
         else {
             return
         }
 
-        let mouseLocation = MouseHelpers.locationCoreGraphics
-
         Task {
             if NSEvent.modifierFlags == .control {
                 handleSecondaryContextMenu(appState: appState, screen: screen)
-                return
-            }
-
-            if let mouseLocation, await appState.itemManager.isItemDrawn(at: mouseLocation) {
                 return
             }
 
@@ -313,14 +309,14 @@ extension HIDEventManager {
             appState.settings.advanced.enableSecondaryContextMenu,
             isMouseInsideEmptyMenuBarSpace(appState: appState, screen: screen),
             let mouseLocation = MouseHelpers.locationAppKit,
-            let itemLocation = MouseHelpers.locationCoreGraphics
+            let itemLocation = MouseHelpers.locationCoreGraphics,
+            !appState.itemManager.mayBeIndicator(at: itemLocation),
+            // The items may not be in the cache yet.
+            !appState.itemManager.isRearranging
         else {
             return
         }
         Task {
-            guard await !appState.itemManager.isItemDrawn(at: itemLocation) else {
-                return
-            }
             // Delay prevents the menu from immediately closing.
             try await Task.sleep(for: .milliseconds(100))
             appState.menuBarManager.showSecondaryContextMenu(at: mouseLocation)

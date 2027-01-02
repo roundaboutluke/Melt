@@ -93,14 +93,6 @@ enum MenuBarReader {
         return (items, arrow)
     }
 
-    /// Returns whether macOS draws something at a point, which may also be one
-    /// of its own indicators. If it can't be determined, this returns `true`.
-    @concurrent
-    nonisolated static func isDrawn(at point: CGPoint, on display: CGDirectDisplayID?) async -> Bool {
-        let items = drawnItems(on: display).items
-        return items.isEmpty || items.contains { $0.frame.contains(point) }
-    }
-
     /// The position of an item, and the process it belongs to.
     struct DrawnPosition: Hashable, Sendable {
         let pid: pid_t

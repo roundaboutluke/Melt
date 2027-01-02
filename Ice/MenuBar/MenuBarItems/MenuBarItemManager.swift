@@ -608,15 +608,14 @@ extension MenuBarItemManager {
         itemCache.managedItems.contains { $0.isOnScreen && $0.bounds.contains(point) }
     }
 
-    /// Returns a Boolean value that indicates whether there is an item or an
-    /// indicator at a point right now, regardless of what is in the cache.
-    func isItemDrawn(at point: CGPoint) async -> Bool {
-        let isDrawn = await MenuBarReader.isDrawn(at: point, on: Bridging.getActiveMenuBarDisplayID())
-        if isDrawn {
-            logger.debug("There's an item that wasn't in the cache")
-            knownStates.removeAll()
-        }
-        return isDrawn
+    /// Returns a Boolean value that indicates whether there may be something at
+    /// a point that isn't in the cache.
+    ///
+    /// Don't read the menu bar to find out. That makes macOS show an indicator,
+    /// so a click on one would bring up the next.
+    func mayBeIndicator(at point: CGPoint) -> Bool {
+        let maximumWidth: CGFloat = 100
+        return itemCache.leadingEdge.map { (($0 - maximumWidth)..<$0).contains(point.x) } ?? false
     }
 
     /// The current state of an item that may have changed since.
