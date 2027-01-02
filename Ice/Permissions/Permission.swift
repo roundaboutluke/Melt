@@ -128,15 +128,28 @@ class Permission: ObservableObject, Identifiable {
 // MARK: - AccessibilityPermission
 
 final class AccessibilityPermission: Permission {
+    override var requestTitle: LocalizedStringKey {
+        Self.isOverride ? "Open System Settings" : super.requestTitle
+    }
+
+    /// A Boolean value that indicates whether macOS has moved this permission
+    /// to "System & App Protection Override". It doesn't ask for that one, so
+    /// the user has to add the app.
+    private static let isOverride = if #available(macOS 27.3, *) { true } else { false }
+
     init() {
         super.init(
-            title: "Accessibility",
+            title: Self.isOverride ? "System & App Protection Override" : "Accessibility",
             details: [
                 "Get real-time information about the menu bar.",
                 "Open menu bar items.",
-            ],
+            ] + (Self.isOverride ? [
+                "For this, click +, choose Melt, then “Override System Protections”.",
+            ] : []),
             isRequired: true,
-            settingsURL: nil,
+            settingsURL: Self.isOverride
+                ? URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")
+                : nil,
             check: {
                 AXHelpers.isProcessTrusted()
             },

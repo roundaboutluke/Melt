@@ -145,7 +145,7 @@ final class MenuBarOverlayPanel: NSPanel {
         )
         .removeDuplicates()
         .sink { [weak self] _ in
-            guard let self else {
+            guard let self, needsApplicationMenuFrame else {
                 return
             }
             updateTaskContext.setTask(for: .applicationMenuFrame, timeout: .seconds(10)) {
@@ -237,6 +237,15 @@ final class MenuBarOverlayPanel: NSPanel {
             .store(in: &c)
 
         if let appState {
+            appState.appearanceManager.$configuration
+                .map(\.shapeKind)
+                .removeDuplicates()
+                .receive(on: DispatchQueue.main)
+                .sink { [weak self] _ in
+                    self?.insertUpdateFlag(.applicationMenuFrame)
+                }
+                .store(in: &c)
+
             appState.menuBarManager.$isMenuBarHiddenBySystem
                 .sink { [weak self] isHidden in
                     self?.alphaValue = isHidden ? 0 : 1
@@ -278,11 +287,18 @@ final class MenuBarOverlayPanel: NSPanel {
         return true
     }
 
+    /// A Boolean value that indicates whether the shape of the menu bar
+    /// depends on the size of the application menu.
+    private var needsApplicationMenuFrame: Bool {
+        appState?.appearanceManager.configuration.shapeKind == .split
+    }
+
     /// Stores the frame of the menu bar's application menu.
     private func updateApplicationMenuFrame(for screen: NSScreen) {
         guard
             let menuBarManager = appState?.menuBarManager,
-            !menuBarManager.isMenuBarHiddenBySystem
+            !menuBarManager.isMenuBarHiddenBySystem,
+            needsApplicationMenuFrame
         else {
             return
         }

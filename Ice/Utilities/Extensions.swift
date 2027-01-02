@@ -570,6 +570,32 @@ extension NSScreen {
         return height > 0 ? height : NSStatusBar.system.thickness
     }
 
+    /// The last frame of each app's menu on each screen.
+    @MainActor private static var applicationMenuFrames = [pid_t: [CGDirectDisplayID: CGRect]]()
+
+    /// Returns the frame of the application menu on this screen, going by what
+    /// is already known about the app if it's clearly enough to tell whether the
+    /// menu contains a point.
+    ///
+    /// For a while after an app has been asked, macOS shows an indicator.
+    @MainActor
+    func getApplicationMenuFrame(near point: CGPoint) -> CGRect? {
+        let margin: CGFloat = 150 // An app can add or remove menus.
+        guard let pid = NSWorkspace.shared.menuBarOwningApplication?.processIdentifier else {
+            return nil
+        }
+        if
+            let frame = Self.applicationMenuFrames[pid]?[displayID],
+            point.x <= frame.maxX || point.x > frame.maxX + margin
+        {
+            return frame
+        }
+        let frame = getApplicationMenuFrame()
+        Self.applicationMenuFrames = Self.applicationMenuFrames.filter { NSRunningApplication(processIdentifier: $0.key) != nil }
+        Self.applicationMenuFrames[pid, default: [:]][displayID] = frame
+        return frame
+    }
+
     /// Returns the frame of the application menu on this screen.
     func getApplicationMenuFrame() -> CGRect? {
         guard

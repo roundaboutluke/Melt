@@ -38,7 +38,7 @@ Quit Ice, Bartender, and similar apps, as only one of them can control the menu 
 
 | Permission | | Used for |
 | --- | --- | --- |
-| Accessibility | Required | Reading and clicking items |
+| Accessibility (macOS 27.3: System & App Protection Override) | Required | Reading and clicking items |
 | Menu Bar Switches | Required | Hiding items. Choose the file `group.com.apple.controlcenter.plist` when Melt asks for it. |
 | Menu Bar Order | Required | Changing the order of items. Choose the file `com.apple.MenuBar.plist` when Melt asks for it. |
 | Screen Recording | Optional | Showing pictures of items instead of app icons, and matching the color of the menu bar |
@@ -46,7 +46,13 @@ Quit Ice, Bartender, and similar apps, as only one of them can control the menu 
 macOS protects the two files, which hold its own settings for the menu bar. Choosing them gives Melt access to these files only.
 
 > [!NOTE]
-> In macOS 27.3, Apple [split up](https://developer.apple.com/news/?id=oqng0zjk) the Accessibility permission. New users have to add Melt under `System Settings` › `Privacy & Security` › `System & App Protection Override` instead. Permissions that were granted before still apply. Melt hasn't been tested with macOS 27.3 yet.
+> In macOS 27.3, Apple [split up](https://developer.apple.com/news/?id=oqng0zjk) the Accessibility permission, and no longer asks for it. Go to `System Settings` › `Privacy & Security` › `System & App Protection Override`, click **+**, choose Melt, then **Override System Protections**. If you gave Melt the permission before you updated, it still applies.
+
+### The “System & App Protection Override” indicator
+
+macOS 27.3 shows this in the menu bar while an app uses the permission, and for about 20 seconds after. Melt only reads the menu bar if it has to, so you'll see it after you open Melt, when you first show the hidden items or click an app's menus, when you click items in the Melt Bar, and while the settings are open.
+
+If you'd rather not see it, turn off `Live Activity` for Melt in `System & App Protection Override`. According to Apple, the activity of apps still appears in the menu bar in some form.
 
 ## Limitations
 
@@ -56,7 +62,7 @@ macOS protects the two files, which hold its own settings for the menu bar. Choo
 - Hidden items are turned off in `System Settings` › `Menu Bar` as well. Melt turns them back on when it quits. If it crashes, they stay off until you open Melt again, or turn them on yourself.
 - macOS doesn't document how it stores these settings, so an update can break hiding at any time.
 
-Melt has mostly been tested on a MacBook with a notch and macOS 27.0, without other displays.
+Melt has mostly been tested on a MacBook with a notch and macOS 27.0 and 27.3.1, without other displays.
 
 ## Automation
 

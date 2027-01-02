@@ -36,6 +36,9 @@ final class MenuBarItemImageCache: ObservableObject {
     /// The items whose pictures were taken since the app was launched.
     private var capturedTags = Set<MenuBarItemTag>()
 
+    /// How often it was tried to take a picture of an item, as some are blank.
+    private var attempts = [MenuBarItemTag: Int]()
+
     /// The pictures that were last saved.
     private var savedImages = [MenuBarItemTag: CapturedImage]()
 
@@ -65,7 +68,11 @@ final class MenuBarItemImageCache: ObservableObject {
         appState.itemManager.$itemCache
             .removeDuplicates()
             .replace(with: ())
-            .merge(with: Timer.publish(every: 3, tolerance: 1, on: .main, in: .default).autoconnect().replace(with: ()))
+            .merge(
+                with: Timer.publish(every: 3, tolerance: 1, on: .main, in: .default).autoconnect()
+                    .filter { [weak appState] _ in appState?.navigationState.isShowingItems == true }
+                    .replace(with: ())
+            )
             .throttle(for: 0.5, scheduler: DispatchQueue.main, latest: true)
             .sink { [weak self] in
                 Task {
@@ -110,18 +117,21 @@ final class MenuBarItemImageCache: ObservableObject {
             return
         }
 
-        let state = appState.navigationState
-        let isInterfaceVisible = state.isIceBarPresented || state.isSearchPresented || state.isSettingsPresented
+        let isInterfaceVisible = appState.navigationState.isShowingItems
         let visibleItems = appState.itemManager.itemCache.managedItems.filter(\.isOnScreen)
         // Once an item is hidden it's too late to take its picture, so make
         // sure that there is one, even if it's not needed right now.
         let items = visibleItems.filter { item in
-            (isInterfaceVisible || !capturedTags.contains(item.tag)) &&
+            (isInterfaceVisible || (!capturedTags.contains(item.tag) && attempts[item.tag, default: 0] < 3)) &&
             // These have an open menu, so they're highlighted.
             !appState.itemManager.isTemporarilyShown(item)
         }
         guard !items.isEmpty else {
             return
+        }
+
+        for item in items {
+            attempts[item.tag, default: 0] += 1
         }
 
         // The items may have moved since they were cached, or may do so while

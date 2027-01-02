@@ -78,6 +78,15 @@ final class MenuBarItemManager: ObservableObject {
     /// The current read. Later requests wait for it, then start another one.
     private var cacheTask: Task<Void, Never>?
 
+    /// The result of the last read for each set of hidden items.
+    ///
+    /// While an app reads the menu bar, and for a while after, macOS shows an
+    /// indicator. So avoid that if there can't be anything new.
+    private var knownStates = [Set<HideUnit>: KnownState]()
+    private var concealedUnits = Set<HideUnit>()
+    private var environment: Environment?
+    private var environmentChange = ContinuousClock.now
+
     /// Waits until macOS has added the divider.
     private var dividerTask: Task<Void, Never>?
 
@@ -85,6 +94,21 @@ final class MenuBarItemManager: ObservableObject {
     private var cancellables = Set<AnyCancellable>()
 
     private(set) weak var appState: AppState?
+
+    private struct KnownState {
+        var snapshot: MenuBarSnapshot
+        var displayID: CGDirectDisplayID?
+    }
+
+    /// What determines which items there are, as far as it can be told without
+    /// reading the menu bar.
+    private struct Environment: Hashable {
+        var displayID: CGDirectDisplayID?
+        /// The items that macOS has ever shown.
+        var positionKeys: Set<String>
+        /// The running apps that own one of them.
+        var apps: Set<pid_t>
+    }
 
     /// Reasons why hiding can't work.
     enum Issue: Hashable {
@@ -153,12 +177,14 @@ final class MenuBarItemManager: ObservableObject {
             .replace(with: ())
             .merge(
                 with: Timer.publish(every: 5, tolerance: 1, on: .main, in: .default).autoconnect().replace(with: ()),
-                NotificationCenter.default.publisher(for: NSApplication.didChangeScreenParametersNotification).replace(with: ())
+                NotificationCenter.default.publisher(for: NSApplication.didChangeScreenParametersNotification)
+                    .handleEvents(receiveOutput: { [weak self] _ in self?.knownStates.removeAll() })
+                    .replace(with: ())
             )
             .debounce(for: 1, scheduler: DispatchQueue.main)
             .sink { [weak self] in
                 Task {
-                    await self?.cacheItems()
+                    await self?.refreshItems()
                     // There may be new items, or ones that macOS only just
                     // added a switch for.
                     self?.updateVisibility()
@@ -263,6 +289,7 @@ final class MenuBarItemManager: ObservableObject {
             return
         }
         let units = unitsToConceal(for: appState)
+        concealedUnits = units
         guard dividerTask == nil else {
             return // It's going to call this again.
         }
@@ -301,10 +328,10 @@ final class MenuBarItemManager: ObservableObject {
             Task {
                 // Give macOS a moment to lay out the menu bar.
                 try? await Task.sleep(for: .milliseconds(150))
-                await cacheItems()
+                await refreshItems()
                 // By now, macOS knows which items are hidden.
                 try? await Task.sleep(for: .seconds(1))
-                await cacheItems()
+                await refreshItems()
                 // Items that have just appeared may have to be hidden too.
                 updateVisibility()
             }
@@ -454,6 +481,50 @@ extension MenuBarItemManager {
         }
     }
 
+    /// Updates the cache, but only reads the menu bar if it may have changed.
+    func refreshItems() async {
+        let environment = currentEnvironment()
+        if environment != self.environment {
+            self.environment = environment
+            environmentChange = .now
+            knownStates.removeAll()
+        }
+        if
+            appState?.navigationState.isShowingItems != true,
+            // Apps may take a moment to add their items.
+            environmentChange.duration(to: .now) > .seconds(10),
+            !isSuspended, relocatedUnits.isEmpty, cacheTask == nil,
+            let state = knownStates[concealedUnits]
+        {
+            apply(state)
+        } else {
+            await cacheItems()
+        }
+    }
+
+    private func currentEnvironment() -> Environment {
+        let keys = PositionStore.load().values.keys.filter { !$0.contains(ItemDivider.identifierPrefix) }
+        let bundleIDs = Set(keys.compactMap { key in
+            key.hasPrefix("status:") ? key.dropFirst("status:".count).components(separatedBy: "::").first : nil
+        })
+        let apps = NSWorkspace.shared.runningApplications.filter { $0.bundleIdentifier.map(bundleIDs.contains) ?? false }
+        return Environment(
+            displayID: Bridging.getActiveMenuBarDisplayID(),
+            positionKeys: Set(keys),
+            apps: Set(apps.map(\.processIdentifier))
+        )
+    }
+
+    private func apply(_ state: KnownState) {
+        let snapshot = state.snapshot
+        elements = snapshot.elements
+        drawnTags = Set(snapshot.items.lazy.filter(\.isOnScreen).map(\.tag))
+        overflowingTags = snapshot.overflowingTags
+        arrowFrame = snapshot.arrowFrame
+        rebuildCache(items: snapshot.items, displayID: state.displayID)
+        updatePositionKeys()
+    }
+
     /// Reads the menu bar and updates the cache.
     func cacheItems() async {
         // Wait for a read that has already begun, as it may have missed
@@ -467,13 +538,12 @@ extension MenuBarItemManager {
             let apps = NSWorkspace.shared.runningApplications.map {
                 MenuBarReader.App(pid: $0.processIdentifier, bundleID: $0.bundleIdentifier, name: $0.localizedName)
             }
-            let snapshot = await MenuBarReader.read(apps: apps, display: displayID)
-            elements = snapshot.elements
-            drawnTags = Set(snapshot.items.lazy.filter(\.isOnScreen).map(\.tag))
-            overflowingTags = snapshot.overflowingTags
-            arrowFrame = snapshot.arrowFrame
-            rebuildCache(items: snapshot.items, displayID: displayID)
-            updatePositionKeys()
+            let units = concealedUnits
+            let state = KnownState(snapshot: await MenuBarReader.read(apps: apps, display: displayID), displayID: displayID)
+            apply(state)
+            if units == concealedUnits, !isRearranging, !isSuspended, relocatedUnits.isEmpty {
+                knownStates[units] = state
+            }
         }
         cacheTask = task
         await task.value
@@ -541,6 +611,16 @@ extension MenuBarItemManager {
     func isItem(at point: CGPoint) -> Bool {
         arrowFrame?.contains(point) == true ||
         itemCache.managedItems.contains { $0.isOnScreen && $0.bounds.contains(point) }
+    }
+
+    /// Returns a Boolean value that indicates whether a point is inside one of
+    /// the indicators that macOS shows next to the items.
+    func isIndicator(at point: CGPoint) async -> Bool {
+        let maximumDistance: CGFloat = 100
+        guard let edge = itemCache.leadingEdge, point.x < edge, point.x > edge - maximumDistance else {
+            return false
+        }
+        return await MenuBarReader.isDrawn(at: point, on: itemCache.displayID)
     }
 
     /// The current state of an item that may have changed since.
@@ -650,6 +730,7 @@ extension MenuBarItemManager {
     /// looks at the position of an item when it appears.
     private func relocate(_ units: Set<HideUnit>, body: () -> Void) async {
         relocatedUnits.formUnion(units)
+        knownStates.removeAll()
         updateVisibility()
         try? await Task.sleep(for: .milliseconds(300))
         body()
@@ -712,7 +793,7 @@ extension MenuBarItemManager {
         draggedItem = itemCache.managedItems
             .first { $0.isOnScreen && $0.unit?.isPinned == false && $0.bounds.contains(point) }
             .flatMap { item in
-                isLeftOfIcon(item).map { (item, $0) }
+                iconItem.map { (item, item.bounds.midX < $0.bounds.midX) }
             }
     }
 
@@ -723,33 +804,38 @@ extension MenuBarItemManager {
             return
         }
         draggedItem = nil
+        let dropLocation = MouseHelpers.locationCoreGraphics
         Task {
             // macOS animates the item to its new position.
             try? await Task.sleep(for: .milliseconds(400))
+            knownStates.removeAll()
             await cacheItems()
-            guard
-                let item = current(item), item.isOnScreen, let unit = item.unit,
-                let isLeftOfIcon = isLeftOfIcon(item), isLeftOfIcon != wasLeftOfIcon,
-                (effectiveLayout.section(ofItem: unit) != nil) != isLeftOfIcon
-            else {
+            guard let item = current(item), item.isOnScreen, let unit = item.unit, let icon = iconItem else {
+                return
+            }
+            // macOS doesn't let go of an item next to the divider, so it ends up
+            // where it was.
+            let isBlocked = divider.position != nil && !wasLeftOfIcon && dropLocation.map { location in
+                location.x < icon.bounds.minX && location.y < icon.bounds.maxY
+            } == true
+            let isLeftOfIcon = isBlocked || item.bounds.midX < icon.bounds.midX
+            guard isLeftOfIcon != wasLeftOfIcon, (effectiveLayout.section(ofItem: unit) != nil) != isLeftOfIcon else {
                 return
             }
             logger.debug("\(item.description, privacy: .public) was dragged across the icon")
             do {
-                try await assign(item, to: isLeftOfIcon ? .hidden : .visible)
+                try await assign(item, to: isLeftOfIcon ? .hidden : .visible, at: isBlocked ? .leftOfItem(icon) : nil)
             } catch {
                 logger.error("Error assigning item: \(error.localizedDescription, privacy: .public)")
             }
         }
     }
 
-    /// Returns whether an item is to the left of the app's icon, or `nil` if
-    /// the icon isn't visible.
-    private func isLeftOfIcon(_ item: MenuBarItem) -> Bool? {
-        let icon = itemCache.managedItems.first { item in
+    /// The app's icon, or `nil` if it isn't visible.
+    private var iconItem: MenuBarItem? {
+        itemCache.managedItems.first { item in
             item.isOnScreen && item.tag.namespace == .ice && item.tag.title == ControlItem.Identifier.visible.rawValue
         }
-        return icon.map { item.bounds.midX < $0.bounds.midX }
     }
 }
 
