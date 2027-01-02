@@ -25,7 +25,9 @@ public enum HideUnit: Hashable, Sendable {
 
     /// The process that shows which apps have recently used System & App
     /// Protection Override. It's a privacy warning that macOS doesn't allow to be
-    /// hidden, so it isn't part of any layout.
+    /// hidden, so it isn't part of any layout. Its process is signed with
+    /// `com.apple.private.menubar.disable-user-hiding`, which also keeps it in the
+    /// menu bar when the items next to it don't fit.
     public static let privacyIndicator = HideUnit.app("com.apple.accessibility.AXVisualSupportAgent")
 
     /// A Boolean value that indicates whether the item can't be moved or turned

@@ -43,6 +43,8 @@ extension ItemPositions {
     @MainActor
     var ofRunningApps: ItemPositions {
         let running = Set(NSWorkspace.shared.runningApplications.compactMap(\.bundleIdentifier))
+            // These are started to show their item.
+            .union(PreferenceSwitch.all.compactMap(\.agent?.bundleID))
         return ItemPositions(values.filter { key, _ in
             Self.bundleID(of: key).map(running.contains) ?? true
         })
