@@ -56,12 +56,20 @@ macOS 27.3 shows a Live Activity in the menu bar while an app uses the permissio
 - when you first show the hidden items, or an app with an item was opened or has quit since
 - when you ⌘-drag items, or use the Melt Bar, search, or Melt's settings
 
-If you'd rather not see the Live Activity, turn it off for Melt in `System & App Protection Override`. The icon is a privacy warning that macOS doesn't allow to be hidden, so Melt doesn't either. It goes away when you lock your Mac, until an app uses the permission again.
+The two are separate, and only one of them is optional:
+
+| | Can it be hidden? |
+| --- | --- |
+| **Live Activity** (while in use) | Yes. Turn it off for each app in `System Settings` › `Privacy & Security` › `System & App Protection Override`. |
+| **Icon** (recent use) | **No, neither by Melt nor by turning off the Live Activity.** macOS keeps it in the menu bar, even where it removes other items that don't fit. |
+
+Apple marks the icon as one that users can't hide, as it's a privacy warning. That's why you can't drag it into a hidden section. It should go away when you lock your Mac, until an app uses the permission again. Other apps with the permission can make it appear too, not just Melt.
 
 Clicks right next to the items don't show the hidden ones, as that's where macOS puts its indicators.
 
 ## Limitations
 
+- **The icon for the recent use of System & App Protection Override can't be hidden**, as macOS doesn't allow it. See [above](#the-system--app-protection-override-indicator).
 - **The clock and Control Center can't be turned off**, so hiding them takes a private part of macOS that has side effects. For as long as they're hidden, macOS also hides some indicators of its own. According to other projects that use the same mechanism, this includes Focus, AirDrop, Now Playing, Live Activities, and the **camera indicator**. Apps outside the Applications folder may lose their items. None of this applies if you leave both visible.
 - Hidden items come back where they were, so they aren't always next to each other.
 - macOS can only turn off all items of an app at once. To hide just some of them, Melt puts them at the left end of the menu bar, so they don't stay where they were.
