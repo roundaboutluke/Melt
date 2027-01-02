@@ -67,13 +67,24 @@ Apple marks the icon as one that users can't hide, as it's a privacy warning. Th
 
 Clicks right next to the items don't show the hidden ones, as that's where macOS puts its indicators.
 
+### How hiding Weather works
+
+Weather's menu bar item belongs to a small background process (`WeatherMenu`) that is separate from the Weather app. Changing its setting isn't enough to hide or show the item right away, so Melt also stops and starts that process:
+
+- **To hide it**, Melt turns Weather off in the menu bar settings and quits the process.
+- **To show it**, Melt turns Weather back on and starts the process again. That's why it appears about half a second after the other items.
+
+The Weather app itself and its widgets aren't touched. Melt brings the item back when it quits. If Melt crashes while Weather is hidden, open Melt again to get it back.
+
+Melt could hide Weather without stopping it, by pushing it out of the menu bar with a blank item. That's faster, but macOS leaves a noticeable gap in the menu bar for as long as Weather is hidden, so Melt doesn't do it.
+
 ## Limitations
 
 - **The icon for the recent use of System & App Protection Override can't be hidden**, as macOS doesn't allow it. See [above](#the-system--app-protection-override-indicator).
 - **The clock and Control Center can't be turned off**, so hiding them takes a private part of macOS that has side effects. For as long as they're hidden, macOS also hides some indicators of its own. According to other projects that use the same mechanism, this includes Focus, AirDrop, Now Playing, Live Activities, and the **camera indicator**. Apps outside the Applications folder may lose their items. None of this applies if you leave both visible.
 - Hidden items come back where they were, so they aren't always next to each other.
 - macOS can only turn off all items of an app at once. To hide just some of them, Melt puts them at the left end of the menu bar, so they don't stay where they were.
-- Weather takes about half a second longer than other items to appear. It's an app of its own that macOS has no switch for, so Melt has to stop and start it.
+- Weather takes about half a second longer than other items to appear. See [How hiding Weather works](#how-hiding-weather-works).
 - Hidden items are turned off in `System Settings` › `Menu Bar` as well. Melt turns them back on when it quits. If it crashes, they stay off until you open Melt again, or turn them on yourself.
 - macOS doesn't document how it stores these settings, so an update can break hiding at any time.
 
