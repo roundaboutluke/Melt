@@ -3,7 +3,7 @@
 //  Melt
 //
 
-import Foundation
+import Cocoa
 import MeltCore
 
 /// Reads and changes the positions that macOS remembers for menu bar items.
@@ -29,5 +29,27 @@ enum PositionStore {
         CFPreferencesSynchronize(domain, kCFPreferencesCurrentUser, kCFPreferencesAnyHost)
         let value = CFPreferencesCopyValue(key, domain, kCFPreferencesCurrentUser, kCFPreferencesAnyHost)
         return value as? [String: Any] ?? [:]
+    }
+}
+
+extension ItemPositions {
+    /// The apps that have a position.
+    var bundleIDs: Set<String> {
+        Set(values.keys.compactMap(Self.bundleID))
+    }
+
+    /// The positions without those of apps that aren't running. macOS never
+    /// forgets a position, even if the app was deleted.
+    @MainActor
+    var ofRunningApps: ItemPositions {
+        let running = Set(NSWorkspace.shared.runningApplications.compactMap(\.bundleIdentifier))
+        return ItemPositions(values.filter { key, _ in
+            Self.bundleID(of: key).map(running.contains) ?? true
+        })
+    }
+
+    private static func bundleID(of key: String) -> String? {
+        let prefix = "status:"
+        return key.hasPrefix(prefix) ? key.dropFirst(prefix.count).components(separatedBy: "::").first : nil
     }
 }

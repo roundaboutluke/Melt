@@ -74,6 +74,11 @@ public struct AllowList {
         return Set(own.isEmpty ? identifiers : own)
     }
 
+    /// The identifiers of all entries.
+    public var identifiers: Set<String> {
+        Set(entryIndices.compactMap { Self.identifier(of: list[$0 - 1]) })
+    }
+
     /// Returns whether macOS shows the items of an entry, or `nil` if there
     /// is no such entry.
     public func isAllowed(_ identifier: String) -> Bool? {

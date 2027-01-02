@@ -122,7 +122,20 @@ final class MenuBarSwitches {
 
     // MARK: Agents
 
+    /// The bundle identifiers of the processes that are about to quit.
+    private(set) var stoppingAgents = Set<String>()
+
     private func start(_ agent: PreferenceSwitch.Agent) {
+        guard !stoppingAgents.contains(agent.bundleID) else {
+            // Nothing would happen, as it's still running.
+            Task {
+                try? await Task.sleep(for: .milliseconds(50))
+                if !hiddenPreferences.contains(where: { $0.agent == agent }) {
+                    start(agent)
+                }
+            }
+            return
+        }
         let configuration = NSWorkspace.OpenConfiguration()
         configuration.activates = false
         configuration.addsToRecentItems = false
@@ -131,8 +144,15 @@ final class MenuBarSwitches {
 
     private func stop(_ agent: PreferenceSwitch.Agent) {
         let apps = NSRunningApplication.runningApplications(withBundleIdentifier: agent.bundleID)
-        guard !apps.isEmpty else {
+        guard !apps.isEmpty, stoppingAgents.insert(agent.bundleID).inserted else {
             return
+        }
+        Task {
+            let deadline = ContinuousClock.now + .seconds(3)
+            while ContinuousClock.now < deadline, apps.contains(where: { kill($0.processIdentifier, 0) == 0 }) {
+                try? await Task.sleep(for: .milliseconds(50))
+            }
+            stoppingAgents.remove(agent.bundleID)
         }
         // As long as there is a job for it, the process would be restarted.
         let process = Process()
@@ -150,6 +170,11 @@ final class MenuBarSwitches {
     }
 
     // MARK: Storage
+
+    /// The identifiers of the apps that macOS has a switch for.
+    var listedApps: Set<String> {
+        loadAllowList()?.identifiers ?? []
+    }
 
     private func save(_ journal: SwitchJournal) {
         do {

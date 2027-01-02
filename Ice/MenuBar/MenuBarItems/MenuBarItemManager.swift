@@ -25,8 +25,7 @@ final class MenuBarItemManager: ObservableObject {
     /// Turns items off and on.
     private let switches = MenuBarSwitches()
 
-    /// Hides items whose app has others that stay visible, and those that
-    /// would take long to appear again.
+    /// Hides items whose app has others that stay visible.
     private let divider = ItemDivider()
 
     /// The units that are hidden by the divider.
@@ -52,6 +51,9 @@ final class MenuBarItemManager: ObservableObject {
 
     /// The arrow that shows the items that don't fit.
     private var arrowFrame: CGRect?
+
+    /// Where macOS draws anything.
+    private var drawnFrames = [CGRect]()
 
     /// The elements used to interact with the items.
     private var elements = [MenuBarItemTag: AXElement]()
@@ -86,6 +88,7 @@ final class MenuBarItemManager: ObservableObject {
     private var concealedUnits = Set<HideUnit>()
     private var environment: Environment?
     private var environmentChange = ContinuousClock.now
+    private var incompleteReads = 0
 
     /// Waits until macOS has added the divider.
     private var dividerTask: Task<Void, Never>?
@@ -104,10 +107,11 @@ final class MenuBarItemManager: ObservableObject {
     /// reading the menu bar.
     private struct Environment: Hashable {
         var displayID: CGDirectDisplayID?
-        /// The items that macOS has ever shown.
-        var positionKeys: Set<String>
-        /// The running apps that own one of them.
-        var apps: Set<pid_t>
+        /// The apps that macOS has ever shown an item of.
+        var knownApps: Set<String>
+        /// The running ones. Those that are only running while their item is
+        /// visible aren't included.
+        var runningApps: Set<pid_t>
     }
 
     /// Reasons why hiding can't work.
@@ -306,7 +310,7 @@ final class MenuBarItemManager: ObservableObject {
         }
         var isChanged = switches.hide(
             apps: appsToHide(for: units),
-            preferences: Set(units.filter { !isSeparable($0) || relocatedUnits.contains($0) }.compactMap(PreferenceSwitch.init))
+            preferences: Set(units.compactMap(PreferenceSwitch.init))
         ) || hasAddedDivider
         if updateDivider(for: units) {
             isChanged = true
@@ -339,18 +343,10 @@ final class MenuBarItemManager: ObservableObject {
         updateIssue()
     }
 
-    /// Returns a Boolean value that indicates whether an item that could be
-    /// turned off is hidden by the divider instead.
+    /// Hides the items that aren't hidden along with the rest of their app.
     ///
-    /// Turning off an item that has a process of its own means to stop that
-    /// process. Showing the item again would take about a second.
-    private func isSeparable(_ unit: HideUnit) -> Bool {
-        PreferenceSwitch(unit: unit)?.agent != nil &&
-            ProtectedFile.positions.isAccessible &&
-            !PositionStore.load().keys(for: unit).isEmpty
-    }
-
-    /// Hides the items that aren't turned off.
+    /// Only use the divider if there is no other way. macOS leaves a gap next to
+    /// it, and doesn't let the user drop items there.
     private func updateDivider(for units: Set<HideUnit>) -> Bool {
         let items = itemCache.managedItems.filter { item in
             guard let unit = item.unit, unit != unit.appUnit, PreferenceSwitch(unit: unit) == nil else {
@@ -358,23 +354,15 @@ final class MenuBarItemManager: ObservableObject {
             }
             return units.contains(unit) && !unit.isPinned && !switches.isHidden(unit)
         }
-        // Don't wait for the items of these to appear, or they'd be visible
-        // for a moment.
-        let agents = units.filter { unit in
-            guard let agent = PreferenceSwitch(unit: unit)?.agent, isSeparable(unit), !relocatedUnits.contains(unit) else {
-                return false
-            }
-            return !NSRunningApplication.runningApplications(withBundleIdentifier: agent.bundleID).isEmpty
-        }
         separatedUnits = []
-        guard !items.isEmpty || !agents.isEmpty, ProtectedFile.positions.isAccessible else {
+        guard !items.isEmpty, ProtectedFile.positions.isAccessible else {
             return divider.setPosition(nil)
         }
 
         let positions = PositionStore.load()
-        let keys = items.map { positionKeys(of: $0, in: positions) } + agents.map(positions.keys)
-        if !keys.contains([]), let position = positions.position(separating: Set(keys.joined())) {
-            separatedUnits = agents.union(items.compactMap(\.unit))
+        let keys = items.map { positionKeys(of: $0, in: positions) }
+        if !keys.contains([]), let position = positions.ofRunningApps.position(separating: Set(keys.joined())) {
+            separatedUnits = Set(items.compactMap(\.unit))
             // If another item ends up to the left of them, try again.
             separationAttempts.removeAll()
             return divider.setPosition(position)
@@ -391,13 +379,7 @@ final class MenuBarItemManager: ObservableObject {
         // Each section can be hidden by itself, so this has to be in order.
         let items = HiddenSection.allCases.flatMap { section in
             itemCache.managedItems.filter { item in
-                guard let unit = item.unit, let app = unit.appUnit else {
-                    return false
-                }
-                if isSeparable(unit) {
-                    return layout.section(ofItem: unit) == section
-                }
-                guard unit != app else {
+                guard let unit = item.unit, let app = unit.appUnit, unit != app else {
                     return false
                 }
                 let siblings = itemCache.managedItems.filter { $0.unit?.appUnit == app }
@@ -487,6 +469,7 @@ extension MenuBarItemManager {
         if environment != self.environment {
             self.environment = environment
             environmentChange = .now
+            incompleteReads = 0
             knownStates.removeAll()
         }
         if
@@ -503,15 +486,19 @@ extension MenuBarItemManager {
     }
 
     private func currentEnvironment() -> Environment {
-        let keys = PositionStore.load().values.keys.filter { !$0.contains(ItemDivider.identifierPrefix) }
-        let bundleIDs = Set(keys.compactMap { key in
-            key.hasPrefix("status:") ? key.dropFirst("status:".count).components(separatedBy: "::").first : nil
-        })
-        let apps = NSWorkspace.shared.runningApplications.filter { $0.bundleIdentifier.map(bundleIDs.contains) ?? false }
+        // macOS adds a new app to its switches as soon as it has an item, but
+        // doesn't store the position until the item is moved.
+        let knownApps = switches.listedApps.union(PositionStore.load().bundleIDs)
+        let agents = Set(PreferenceSwitch.all.compactMap(\.agent?.bundleID))
+        let apps = NSWorkspace.shared.runningApplications.filter { app in
+            let bundleID = app.bundleIdentifier ?? ""
+            return !agents.contains(bundleID) &&
+                (knownApps.contains(bundleID) || app.executableURL.map { knownApps.contains($0.absoluteString) } == true)
+        }
         return Environment(
             displayID: Bridging.getActiveMenuBarDisplayID(),
-            positionKeys: Set(keys),
-            apps: Set(apps.map(\.processIdentifier))
+            knownApps: knownApps.subtracting(agents),
+            runningApps: Set(apps.map(\.processIdentifier))
         )
     }
 
@@ -521,6 +508,7 @@ extension MenuBarItemManager {
         drawnTags = Set(snapshot.items.lazy.filter(\.isOnScreen).map(\.tag))
         overflowingTags = snapshot.overflowingTags
         arrowFrame = snapshot.arrowFrame
+        drawnFrames = snapshot.drawnFrames
         rebuildCache(items: snapshot.items, displayID: state.displayID)
         updatePositionKeys()
     }
@@ -541,8 +529,14 @@ extension MenuBarItemManager {
             let units = concealedUnits
             let state = KnownState(snapshot: await MenuBarReader.read(apps: apps, display: displayID), displayID: displayID)
             apply(state)
-            if units == concealedUnits, !isRearranging, !isSuspended, relocatedUnits.isEmpty {
+            guard units == concealedUnits, !isRearranging, !isSuspended, relocatedUnits.isEmpty else {
+                return
+            }
+            // Try again if an app was busy, but not forever.
+            if state.snapshot.isComplete || incompleteReads >= 5 {
                 knownStates[units] = state
+            } else {
+                incompleteReads += 1
             }
         }
         cacheTask = task
@@ -610,17 +604,19 @@ extension MenuBarItemManager {
     /// that shows the others.
     func isItem(at point: CGPoint) -> Bool {
         arrowFrame?.contains(point) == true ||
+        drawnFrames.contains { $0.contains(point) } ||
         itemCache.managedItems.contains { $0.isOnScreen && $0.bounds.contains(point) }
     }
 
-    /// Returns a Boolean value that indicates whether a point is inside one of
-    /// the indicators that macOS shows next to the items.
-    func isIndicator(at point: CGPoint) async -> Bool {
-        let maximumDistance: CGFloat = 100
-        guard let edge = itemCache.leadingEdge, point.x < edge, point.x > edge - maximumDistance else {
-            return false
+    /// Returns a Boolean value that indicates whether there is an item or an
+    /// indicator at a point right now, regardless of what is in the cache.
+    func isItemDrawn(at point: CGPoint) async -> Bool {
+        let isDrawn = await MenuBarReader.isDrawn(at: point, on: Bridging.getActiveMenuBarDisplayID())
+        if isDrawn {
+            logger.debug("There's an item that wasn't in the cache")
+            knownStates.removeAll()
         }
-        return await MenuBarReader.isDrawn(at: point, on: itemCache.displayID)
+        return isDrawn
     }
 
     /// The current state of an item that may have changed since.
@@ -733,6 +729,9 @@ extension MenuBarItemManager {
         knownStates.removeAll()
         updateVisibility()
         try? await Task.sleep(for: .milliseconds(300))
+        while !switches.stoppingAgents.isEmpty {
+            try? await Task.sleep(for: .milliseconds(50))
+        }
         body()
         try? await Task.sleep(for: .milliseconds(100))
         relocatedUnits.subtract(units)

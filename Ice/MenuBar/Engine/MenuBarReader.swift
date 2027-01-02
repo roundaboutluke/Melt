@@ -20,6 +20,14 @@ struct MenuBarSnapshot: Sendable {
     /// The frame of that arrow. Clicking it shows them to the left of the
     /// others, in place of the menus of the frontmost app.
     var arrowFrame: CGRect?
+
+    /// Where macOS draws anything, including its own indicators and the items
+    /// of apps that didn't respond.
+    var drawnFrames = [CGRect]()
+
+    /// Whether every app with an item in the menu bar has responded. Apps don't
+    /// while they're busy, such as with an open menu.
+    var isComplete = true
 }
 
 /// Reads the menu bar using the Accessibility API.
@@ -86,10 +94,11 @@ enum MenuBarReader {
     }
 
     /// Returns whether macOS draws something at a point, which may also be one
-    /// of its own indicators.
+    /// of its own indicators. If it can't be determined, this returns `true`.
     @concurrent
     nonisolated static func isDrawn(at point: CGPoint, on display: CGDirectDisplayID?) async -> Bool {
-        drawnItems(on: display).items.contains { $0.frame.contains(point) }
+        let items = drawnItems(on: display).items
+        return items.isEmpty || items.contains { $0.frame.contains(point) }
     }
 
     /// The position of an item, and the process it belongs to.
@@ -119,7 +128,12 @@ enum MenuBarReader {
             return await group.reduce(into: []) { $0 += $1 }
         }
 
-        var snapshot = MenuBarSnapshot(arrowFrame: arrowFrame)
+        var snapshot = MenuBarSnapshot(arrowFrame: arrowFrame, drawnFrames: drawnItems.map(\.frame))
+        let appPIDs = Set(apps.lazy.filter { $0.bundleID != agentBundleID }.map(\.pid))
+            .subtracting([ProcessInfo.processInfo.processIdentifier])
+        snapshot.isComplete = drawnItems.allSatisfy { drawn in
+            !appPIDs.contains(drawn.pid) || results.contains { $0.0.ownerPID == drawn.pid && $0.0.bounds == drawn.frame }
+        }
         for (item, element, isOverflowing) in results.sorted(by: { $0.0.bounds.minX < $1.0.bounds.minX }) {
             snapshot.items.append(item)
             snapshot.elements[item.tag] = element

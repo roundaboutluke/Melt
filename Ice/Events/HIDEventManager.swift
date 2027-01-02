@@ -199,13 +199,15 @@ extension HIDEventManager {
             return
         }
 
+        let mouseLocation = MouseHelpers.locationCoreGraphics
+
         Task {
             if NSEvent.modifierFlags == .control {
                 handleSecondaryContextMenu(appState: appState, screen: screen)
                 return
             }
 
-            if let mouseLocation = MouseHelpers.locationCoreGraphics, await appState.itemManager.isIndicator(at: mouseLocation) {
+            if let mouseLocation, await appState.itemManager.isItemDrawn(at: mouseLocation) {
                 return
             }
 
@@ -307,12 +309,16 @@ extension HIDEventManager {
     // MARK: Handle Secondary Context Menu
 
     private func handleSecondaryContextMenu(appState: AppState, screen: NSScreen) {
+        guard
+            appState.settings.advanced.enableSecondaryContextMenu,
+            isMouseInsideEmptyMenuBarSpace(appState: appState, screen: screen),
+            let mouseLocation = MouseHelpers.locationAppKit,
+            let itemLocation = MouseHelpers.locationCoreGraphics
+        else {
+            return
+        }
         Task {
-            guard
-                appState.settings.advanced.enableSecondaryContextMenu,
-                isMouseInsideEmptyMenuBarSpace(appState: appState, screen: screen),
-                let mouseLocation = MouseHelpers.locationAppKit
-            else {
+            guard await !appState.itemManager.isItemDrawn(at: itemLocation) else {
                 return
             }
             // Delay prevents the menu from immediately closing.
