@@ -31,6 +31,13 @@ final class GeneralSettings: ObservableObject {
     /// in a separate bar below the menu bar.
     @Published var useIceBar = false
 
+    /// The displays where the Ice Bar is used.
+    @Published var iceBarDisplays: IceBarDisplays = .all
+
+    /// The width of the widest display where the Ice Bar is used when
+    /// ``iceBarDisplays`` is ``IceBarDisplays/narrow``.
+    @Published var iceBarMaxDisplayWidth: Double = 1800
+
     /// The location where the Ice Bar appears.
     @Published var iceBarLocation: IceBarLocation = .dynamic
 
@@ -87,6 +94,7 @@ final class GeneralSettings: ObservableObject {
         Defaults.ifPresent(key: .showIceIcon, assign: &showIceIcon)
         Defaults.ifPresent(key: .customIceIconIsTemplate, assign: &customIceIconIsTemplate)
         Defaults.ifPresent(key: .useIceBar, assign: &useIceBar)
+        Defaults.ifPresent(key: .iceBarMaxDisplayWidth, assign: &iceBarMaxDisplayWidth)
         Defaults.ifPresent(key: .showOnClick, assign: &showOnClick)
         Defaults.ifPresent(key: .showOnHover, assign: &showOnHover)
         Defaults.ifPresent(key: .showOnScroll, assign: &showOnScroll)
@@ -94,6 +102,11 @@ final class GeneralSettings: ObservableObject {
         Defaults.ifPresent(key: .autoRehide, assign: &autoRehide)
         Defaults.ifPresent(key: .rehideInterval, assign: &rehideInterval)
 
+        Defaults.ifPresent(key: .iceBarDisplays) { rawValue in
+            if let displays = IceBarDisplays(rawValue: rawValue) {
+                iceBarDisplays = displays
+            }
+        }
         Defaults.ifPresent(key: .iceBarLocation) { rawValue in
             if let location = IceBarLocation(rawValue: rawValue) {
                 iceBarLocation = location
@@ -160,6 +173,20 @@ final class GeneralSettings: ObservableObject {
             }
             .store(in: &c)
 
+        $iceBarDisplays
+            .receive(on: DispatchQueue.main)
+            .sink { displays in
+                Defaults.set(displays.rawValue, forKey: .iceBarDisplays)
+            }
+            .store(in: &c)
+
+        $iceBarMaxDisplayWidth
+            .receive(on: DispatchQueue.main)
+            .sink { width in
+                Defaults.set(width, forKey: .iceBarMaxDisplayWidth)
+            }
+            .store(in: &c)
+
         $iceBarLocation
             .receive(on: DispatchQueue.main)
             .sink { location in
@@ -218,6 +245,19 @@ final class GeneralSettings: ObservableObject {
             .store(in: &c)
 
         cancellables = c
+    }
+
+    /// Returns a Boolean value that indicates whether to show hidden items
+    /// in the Ice Bar on the given screen.
+    func shouldUseIceBar(on screen: NSScreen?) -> Bool {
+        guard useIceBar, let screen else {
+            return useIceBar
+        }
+        return switch iceBarDisplays {
+        case .all: true
+        case .builtIn: CGDisplayIsBuiltin(screen.displayID) != 0
+        case .narrow: screen.frame.width <= iceBarMaxDisplayWidth
+        }
     }
 }
 

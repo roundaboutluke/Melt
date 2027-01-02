@@ -1,6 +1,6 @@
 //
 //  TriggerMonitor.swift
-//  Melt
+//  Ice
 //
 
 import Cocoa
@@ -11,11 +11,16 @@ import MeltCore
 /// Keeps track of the state that triggers depend on.
 @MainActor
 final class TriggerMonitor {
+    /// The current state.
     @Published private(set) var environment = TriggerEnvironment()
 
+    /// Storage for internal observers.
     private var cancellables = Set<AnyCancellable>()
+
+    /// The source of notifications about the battery.
     private var powerSource: CFRunLoopSource?
 
+    /// Starts to update the state.
     func start() {
         let workspace = NSWorkspace.shared.notificationCenter
         Publishers.MergeMany(
@@ -52,6 +57,7 @@ final class TriggerMonitor {
         update()
     }
 
+    /// Updates the state.
     private func update() {
         let time = Calendar.current.dateComponents([.hour, .minute], from: .now)
         let battery = Self.batteryState()
@@ -68,6 +74,7 @@ final class TriggerMonitor {
         }
     }
 
+    /// Returns the state of the built-in battery, if there is one.
     private static func batteryState() -> (percent: Int, isDischarging: Bool)? {
         guard
             let info = IOPSCopyPowerSourcesInfo()?.takeRetainedValue(),

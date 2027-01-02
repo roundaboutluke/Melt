@@ -13,24 +13,37 @@ public struct PreferenceSwitch: Hashable, Sendable {
     public struct Agent: Hashable, Sendable {
         /// The bundle identifier, which is also the name of its `launchd` job.
         public let bundleID: String
+
+        /// The path of the agent's bundle.
         public let path: String
     }
 
     /// Stands for a preference that isn't set.
     public static let missing = -1
 
+    /// The domain of the preference.
     public let domain: String
+
+    /// The key of the preference.
     public let key: String
-    /// Whether the preference only applies to this Mac.
+
+    /// A Boolean value that indicates whether the preference only applies to
+    /// this Mac.
     public let isCurrentHost: Bool
+
+    /// A Boolean value that indicates whether the preference is a Boolean value.
     public let isBoolean: Bool
+
     /// The value that hides the item.
     public let hiddenValue: Int
+
+    /// The process that shows the item, if it has one of its own.
     public private(set) var agent: Agent?
 
     /// Identifies the preference in a ``SwitchJournal``.
     public var id: String { "\(domain)/\(key)" }
 
+    /// The preferences that don't belong to a ``SystemItem``, by bundle identifier.
     private static let others: [String: PreferenceSwitch] = [
         // Spotlight's item belongs to a service called Campo.
         "com.apple.campo": PreferenceSwitch(
@@ -45,6 +58,7 @@ public struct PreferenceSwitch: Hashable, Sendable {
         )),
     ]
 
+    /// Returns the preference that Control Center uses for an item.
     private static func controlCenter(_ key: String, agent: Agent? = nil) -> PreferenceSwitch {
         var result = PreferenceSwitch(
             domain: "com.apple.controlcenter", key: key, isCurrentHost: true, isBoolean: false, hiddenValue: 8
@@ -73,6 +87,7 @@ public struct PreferenceSwitch: Hashable, Sendable {
         }
     }
 
+    /// Creates a preference.
     private init(domain: String, key: String, isCurrentHost: Bool, isBoolean: Bool, hiddenValue: Int) {
         self.domain = domain
         self.key = key

@@ -15,20 +15,25 @@ import Foundation
 /// Apps without a proper signature are identified by the path of their
 /// executable, as `{adhocBinary: {_0: {relative: "file:///…"}}}`.
 ///
-/// macOS creates the entries itself, and ignores any that it didn't. So this
-/// only ever changes `isAllowed`, and leaves everything else untouched.
+/// macOS adds the entries when it first shows an item of an app, except for its
+/// own indicators.
 public struct AllowList {
     /// An app to look for in the list.
     public struct App: Hashable, Sendable {
+        /// The app's bundle identifier.
         public let bundleID: String
+
         /// The path of the app's bundle.
         public let path: String?
 
+        /// Creates an app.
         public init(bundleID: String, path: String? = nil) {
             self.bundleID = bundleID
             self.path = path
         }
 
+        /// Returns a Boolean value that indicates whether an identifier in the
+        /// list belongs to the app.
         fileprivate func matches(_ identifier: String) -> Bool {
             if identifier == bundleID {
                 return true
@@ -40,8 +45,10 @@ public struct AllowList {
         }
     }
 
+    /// The list in the format of macOS.
     private var list: [Any]
 
+    /// Creates an instance from the data that macOS stored.
     public init?(data: Data) {
         guard let list = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [Any] else {
             return nil
@@ -49,6 +56,7 @@ public struct AllowList {
         self.list = list
     }
 
+    /// Returns the data to store.
     public func encoded() throws -> Data {
         try PropertyListSerialization.data(fromPropertyList: list, format: .binary, options: 0)
     }
@@ -96,6 +104,40 @@ public struct AllowList {
             entry["isAllowed"] = isAllowed
             list[index] = entry
         }
+    }
+
+    /// Adds an entry for the app with the given bundle identifier.
+    ///
+    /// macOS discards the whole list if it can't read one of the entries, so this
+    /// copies an entry that macOS created.
+    ///
+    /// - Returns: A Boolean value that indicates whether the entry was added.
+    public mutating func addEntry(for bundleID: String) -> Bool {
+        let index = entryIndices.first { index in
+            guard
+                let key = list[index - 1] as? [String: Any], key["bundle"] != nil,
+                let locations = (list[index] as? [String: Any])?["menuItemLocations"] as? [[String: Any]]
+            else {
+                return false
+            }
+            return locations as NSArray == [key] as NSArray
+        }
+        guard let index, let other = Self.identifier(of: list[index - 1]) else {
+            return false
+        }
+
+        func copy(_ value: Any) -> Any {
+            switch value {
+            case let string as String: string == other ? bundleID : string
+            case let array as [Any]: array.map(copy)
+            case let dictionary as [String: Any]: dictionary.mapValues(copy)
+            default: value
+            }
+        }
+
+        list += [copy(list[index - 1]), copy(list[index])]
+        setAllowed(true, for: bundleID)
+        return true
     }
 
     /// Returns the bundle identifier, or the URL of the executable.

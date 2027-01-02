@@ -57,13 +57,20 @@ final class MenuBarItemImageCache: ObservableObject {
             savedImages = images
         }
 
+        configureCancellables(with: appState)
+    }
+
+    /// Configures the internal observers for the cache.
+    private func configureCancellables(with appState: AppState) {
+        var c = Set<AnyCancellable>()
+
         $images.replace(with: ())
             .merge(with: appState.itemManager.$itemCache.replace(with: ()))
             .debounce(for: 2, scheduler: DispatchQueue.main)
             .sink { [weak self] in
                 self?.savePictures()
             }
-            .store(in: &cancellables)
+            .store(in: &c)
 
         appState.itemManager.$itemCache
             .removeDuplicates()
@@ -82,7 +89,9 @@ final class MenuBarItemImageCache: ObservableObject {
                     await self?.updateCache()
                 }
             }
-            .store(in: &cancellables)
+            .store(in: &c)
+
+        cancellables = c
     }
 
     /// Returns the image that represents an item.
@@ -90,6 +99,7 @@ final class MenuBarItemImageCache: ObservableObject {
         images[item.tag]?.nsImage ?? item.fallbackImage
     }
 
+    /// Saves the pictures of hidden items.
     private func savePictures() {
         guard let cache = appState?.itemManager.itemCache else {
             return

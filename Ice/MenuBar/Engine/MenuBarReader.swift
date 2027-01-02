@@ -1,6 +1,6 @@
 //
 //  MenuBarReader.swift
-//  Melt
+//  Ice
 //
 
 import Cocoa
@@ -32,14 +32,11 @@ struct MenuBarSnapshot: Sendable {
 
 /// Reads the menu bar using the Accessibility API.
 ///
-/// Two sources are combined, as neither is enough on its own:
-///
-/// * MenuBarAgent's window contains what is being drawn, including the process
-///   that each item belongs to. Hidden items are missing from it. Those that
-///   don't fit are on top of each other, behind an arrow.
-/// * Each app lists its own items, whether hidden or not. But it doesn't know
-///   when an item is hidden, and keeps reporting the last position it had.
+/// The items that are being drawn are the children of MenuBarAgent's window.
+/// Each app also lists its own items, including hidden ones, but doesn't know
+/// which ones are hidden.
 enum MenuBarReader {
+    /// The bundle identifier of the process that draws the menu bar.
     static let agentBundleID = "com.apple.MenuBarAgent"
 
     /// How long to wait for an app. An app that is busy must not hold up the rest.
@@ -136,6 +133,7 @@ enum MenuBarReader {
         return snapshot
     }
 
+    /// Returns the items of an app.
     private nonisolated static func read(app: App, drawn: [DrawnItem]) -> [(MenuBarItem, AXElement, Bool)] {
         if app.bundleID == agentBundleID {
             return drawn.compactMap { systemItem($0) }
@@ -160,7 +158,7 @@ enum MenuBarReader {
 
         let overflowingFrames = Set(drawn.lazy.filter(\.isOverflowing).map(\.frame))
 
-        let isPrivacyIndicator = app.bundleID.map(HideUnit.app) == .privacyIndicator
+        let isOverrideIndicator = app.bundleID == HideUnit.overrideIndicatorBundleID
 
         return candidates.enumerated().map { index, candidate in
             let isOverflowing = frames[index].map(overflowingFrames.contains) ?? false
@@ -175,7 +173,7 @@ enum MenuBarReader {
             } else if candidates.count > 1 {
                 displayName += " (\(candidate.element.label ?? String(index + 1)))"
             }
-            if isPrivacyIndicator {
+            if isOverrideIndicator {
                 displayName = "System & App Protection Override"
             }
             let item = MenuBarItem(
@@ -183,7 +181,7 @@ enum MenuBarReader {
                 ownerPID: app.pid,
                 bounds: frames[index] ?? candidate.frame,
                 isOnScreen: frames[index] != nil && !isOverflowing,
-                unit: isPrivacyIndicator ? nil : app.bundleID.map { bundleID in
+                unit: app.bundleID.map { bundleID in
                     candidates.count > 1 ? .item(bundleID: bundleID, title: title) : .app(bundleID)
                 },
                 displayName: displayName

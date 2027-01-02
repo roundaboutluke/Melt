@@ -104,16 +104,10 @@ struct AboutSettingsPane: View {
     @ViewBuilder
     private var updatesSection: some View {
         IceSection(options: .hasDividers) {
-            if UpdatesManager.isConfigured {
-                automaticallyCheckForUpdates
-                automaticallyDownloadUpdates
-                if updatesManager.canCheckForUpdates {
-                    checkForUpdates
-                }
-            } else {
-                Button("View Releases") {
-                    openURL(Constants.releasesURL)
-                }
+            automaticallyCheckForUpdates
+            automaticallyDownloadUpdates
+            if updatesManager.canCheckForUpdates {
+                checkForUpdates
             }
         }
         .frame(maxWidth: 600)

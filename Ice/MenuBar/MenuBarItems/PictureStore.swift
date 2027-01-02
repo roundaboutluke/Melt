@@ -1,17 +1,15 @@
 //
 //  PictureStore.swift
-//  Melt
+//  Ice
 //
 
 import AppKit
 import OSLog
 
-/// Keeps the pictures of hidden items between launches.
-///
-/// A picture can only be taken while an item is visible. Without this, items
-/// whose app opens after Melt would be represented by the icon of their app.
-/// The pictures never leave the Mac, and macOS may delete them at any time.
+/// Keeps the pictures of hidden items between launches, as a picture can only
+/// be taken while an item is visible.
 enum PictureStore {
+    /// The folder that contains the pictures.
     private static let directory = URL.cachesDirectory
         .appending(path: Constants.bundleIdentifier)
         .appending(path: "Pictures")
@@ -57,6 +55,7 @@ enum PictureStore {
         return pictures
     }
 
+    /// Returns the name of the file for an item.
     private static func fileName(for tag: MenuBarItemTag) -> String {
         let name = tag.description.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? ""
         return name + ".png"

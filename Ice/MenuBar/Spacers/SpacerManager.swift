@@ -1,6 +1,6 @@
 //
 //  SpacerManager.swift
-//  Melt
+//  Ice
 //
 
 import Cocoa
@@ -9,8 +9,10 @@ import OSLog
 
 /// An item that separates or labels groups of other items.
 struct MenuBarSpacer: Hashable, Codable, Identifiable {
+    /// The range of possible widths.
     static let widthRange: ClosedRange<Double> = 4...100
 
+    /// The identifier of the spacer.
     var id = UUID()
 
     /// The text or emoji to display. If it's empty, the spacer is blank.
@@ -25,11 +27,16 @@ struct MenuBarSpacer: Hashable, Codable, Identifiable {
 /// Like any other item, spacers can be moved by ⌘ Command + dragging them.
 @MainActor
 final class SpacerManager: ObservableObject {
+    /// The spacers in the menu bar.
     @Published var spacers = [MenuBarSpacer]()
 
+    /// The status items of the spacers, keyed by their identifiers.
     private var statusItems = [UUID: NSStatusItem]()
+
+    /// Storage for internal observers.
     private var cancellables = Set<AnyCancellable>()
 
+    /// Performs the initial setup of the manager.
     func performSetup() {
         if let data = Defaults.data(forKey: .spacers) {
             do {
@@ -38,12 +45,20 @@ final class SpacerManager: ObservableObject {
                 Logger.serialization.error("Error decoding spacers: \(error, privacy: .public)")
             }
         }
+        configureCancellables()
+    }
+
+    /// Configures the internal observers for the manager.
+    private func configureCancellables() {
+        var c = Set<AnyCancellable>()
+
         $spacers
             .removeDuplicates()
             .sink { [weak self] spacers in
                 self?.updateStatusItems(for: spacers)
             }
-            .store(in: &cancellables)
+            .store(in: &c)
+
         $spacers
             .dropFirst()
             .removeDuplicates()
@@ -51,9 +66,12 @@ final class SpacerManager: ObservableObject {
             .sink { _ in } receiveValue: { data in
                 Defaults.set(data, forKey: .spacers)
             }
-            .store(in: &cancellables)
+            .store(in: &c)
+
+        cancellables = c
     }
 
+    /// Makes the status items match the given spacers.
     private func updateStatusItems(for spacers: [MenuBarSpacer]) {
         for id in statusItems.keys where !spacers.contains(where: { $0.id == id }) {
             if let item = statusItems.removeValue(forKey: id) {
@@ -67,6 +85,7 @@ final class SpacerManager: ObservableObject {
         }
     }
 
+    /// Adds a status item to the menu bar.
     private func makeStatusItem(for spacer: MenuBarSpacer) -> NSStatusItem {
         // macOS uses the name to remember the position.
         let name = "Melt.Spacer.\(spacer.id)"

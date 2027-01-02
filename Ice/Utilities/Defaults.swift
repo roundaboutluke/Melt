@@ -136,12 +136,14 @@ enum Defaults {
 }
 
 extension Defaults {
-    enum Key: String {
+    enum Key: String, CaseIterable {
         // MARK: General Settings
         case showIceIcon = "ShowIceIcon"
         case iceIcon = "IceIcon"
         case customIceIconIsTemplate = "CustomIceIconIsTemplate"
         case useIceBar = "UseIceBar"
+        case iceBarDisplays = "IceBarDisplays"
+        case iceBarMaxDisplayWidth = "IceBarMaxDisplayWidth"
         case iceBarLocation = "IceBarLocation"
         case showOnClick = "ShowOnClick"
         case showOnHover = "ShowOnHover"
@@ -156,6 +158,7 @@ extension Defaults {
 
         // MARK: Advanced Settings
         case enableAlwaysHiddenSection = "EnableAlwaysHiddenSection"
+        case newItemsSection = "NewItemsSection"
         case hideApplicationMenus = "HideApplicationMenus"
         case enableSecondaryContextMenu = "EnableSecondaryContextMenu"
         case showOnHoverDelay = "ShowOnHoverDelay"
@@ -168,6 +171,7 @@ extension Defaults {
         case profiles = "Profiles"
         case triggers = "Triggers"
         case spacers = "Spacers"
+        case knownApps = "KnownApps"
 
         // MARK: Import
         case hasImportedIceSettings = "HasImportedIceSettings"

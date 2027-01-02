@@ -1,6 +1,6 @@
 //
 //  IceImporter.swift
-//  Melt
+//  Ice
 //
 
 import Foundation
@@ -8,6 +8,7 @@ import OSLog
 
 /// Takes over the settings of Ice, which this app is based on.
 enum IceImporter {
+    /// The bundle identifier of Ice.
     private static let iceBundleID = "com.jordanbaird.Ice"
 
     /// The settings that mean the same thing in both apps.

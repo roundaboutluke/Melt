@@ -91,6 +91,7 @@ final class HotkeysSettings: ObservableObject {
         Defaults.set(dictionary, forKey: .hotkeys)
     }
 
+    /// Returns the stored key combination for an action.
     private func storedKeyCombination(for action: HotkeyAction) -> KeyCombination? {
         guard let data = Defaults.dictionary(forKey: .hotkeys)?[action.storageKey] as? Data else {
             return nil
@@ -103,6 +104,7 @@ final class HotkeysSettings: ObservableObject {
         }
     }
 
+    /// Stores the key combination for an action.
     private func store(_ keyCombination: KeyCombination?, for action: HotkeyAction) {
         do {
             var dictionary = Defaults.dictionary(forKey: .hotkeys) ?? [:]

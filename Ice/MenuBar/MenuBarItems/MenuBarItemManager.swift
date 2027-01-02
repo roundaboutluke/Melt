@@ -20,6 +20,7 @@ final class MenuBarItemManager: ObservableObject {
     /// A problem that prevents items from being hidden, if there is one.
     @Published private(set) var issue: Issue?
 
+    /// The manager's logger.
     private let logger = Logger(category: "MenuBarItemManager")
 
     /// Turns items off and on.
@@ -40,7 +41,7 @@ final class MenuBarItemManager: ObservableObject {
     private var separationAttempts = Set<HideUnit>()
 
     /// Hides the clock and Control Center, which can't be turned off.
-    private let visibility = VisibilityController()
+    private let restriction = MenuBarRestriction()
 
     /// The items that macOS reports as drawn. It takes almost a second to
     /// notice that an item was hidden.
@@ -64,6 +65,8 @@ final class MenuBarItemManager: ObservableObject {
 
     /// Units that are shown for a short while, regardless of their section.
     private var temporarilyShown = Set<HideUnit>()
+
+    /// Hides the temporarily shown units again.
     private var rehideTask: Task<Void, Never>?
 
     /// The item that the user is dragging in the menu bar, and whether it was
@@ -85,19 +88,32 @@ final class MenuBarItemManager: ObservableObject {
     /// While an app reads the menu bar, and for a while after, macOS shows an
     /// indicator. So avoid that if there can't be anything new.
     private var knownStates = [Set<HideUnit>: KnownState]()
+
+    /// The units that are currently supposed to be hidden.
     private var concealedUnits = Set<HideUnit>()
+
+    /// The environment at the time of the last read.
     private var environment: Environment?
+
+    /// The time when the environment last changed.
     private var environmentChange = ContinuousClock.now
+
+    /// The number of reads in which an app didn't respond.
     private var incompleteReads = 0
 
     /// Waits until macOS has added the divider.
     private var dividerTask: Task<Void, Never>?
 
+    /// The time when items were last hidden or shown.
     private var lastVisibilityChange: ContinuousClock.Instant?
+
+    /// Storage for internal observers.
     private var cancellables = Set<AnyCancellable>()
 
+    /// The shared app state.
     private(set) weak var appState: AppState?
 
+    /// The result of a read.
     private struct KnownState {
         var snapshot: MenuBarSnapshot
         var displayID: CGDirectDisplayID?
@@ -132,6 +148,7 @@ final class MenuBarItemManager: ObservableObject {
 
     // MARK: Setup
 
+    /// Performs the initial setup of the manager.
     func performSetup(with appState: AppState) async {
         self.appState = appState
         if effectiveLayout != SectionLayout() {
@@ -146,13 +163,16 @@ final class MenuBarItemManager: ObservableObject {
         await cacheItems()
     }
 
+    /// Configures the internal observers for the manager.
     private func configureCancellables(with appState: AppState) {
+        var c = Set<AnyCancellable>()
+
         // The user may have moved the items since.
         appState.layoutStore.objectWillChange
             .sink { [weak self] in
                 self?.separationAttempts.removeAll()
             }
-            .store(in: &cancellables)
+            .store(in: &c)
 
         // Anything that affects what should be hidden.
         Publishers.MergeMany(appState.menuBarManager.sections.map { $0.controlItem.$state.replace(with: ()) })
@@ -160,14 +180,17 @@ final class MenuBarItemManager: ObservableObject {
                 with: appState.layoutStore.objectWillChange.replace(with: ()),
                 appState.settings.advanced.$enableAlwaysHiddenSection.replace(with: ())
             )
-            .merge(with: appState.permissions.allowList.$hasPermission.replace(with: ()), appState.permissions.positions.$hasPermission.replace(with: ()))
+            .merge(
+                with: appState.permissions.allowList.$hasPermission.replace(with: ()),
+                appState.permissions.positions.$hasPermission.replace(with: ())
+            )
             // These publish before the value changes, so wait for the change.
             .receive(on: DispatchQueue.main)
             .sink { [weak self] in
                 self?.updateVisibility()
                 self?.rebuildCache()
             }
-            .store(in: &cancellables)
+            .store(in: &c)
 
         // Don't debounce this. A new app's items should be hidden right away, and
         // have to be allowed explicitly while the clock is hidden.
@@ -176,7 +199,7 @@ final class MenuBarItemManager: ObservableObject {
             .sink { [weak self] _ in
                 self?.updateVisibility()
             }
-            .store(in: &cancellables)
+            .store(in: &c)
 
         NSWorkspace.shared.publisher(for: \.runningApplications)
             .replace(with: ())
@@ -194,14 +217,16 @@ final class MenuBarItemManager: ObservableObject {
                     self?.updateVisibility()
                 }
             }
-            .store(in: &cancellables)
+            .store(in: &c)
 
         NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didWakeNotification)
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in
                 self?.updateVisibility()
             }
-            .store(in: &cancellables)
+            .store(in: &c)
+
+        cancellables = c
     }
 
     /// A Boolean value that indicates whether items may still be on their way
@@ -224,7 +249,7 @@ final class MenuBarItemManager: ObservableObject {
         guard let appState else {
             return SectionLayout()
         }
-        let layout = appState.layoutStore.activeProfile.layout.filter { $0 != .privacyIndicator }
+        let layout = appState.layoutStore.activeProfile.layout
         if appState.settings.advanced.enableAlwaysHiddenSection {
             return layout
         }
@@ -237,9 +262,10 @@ final class MenuBarItemManager: ObservableObject {
         guard let unit = item.unit else {
             return false
         }
-        return visibility.currentPlan?.concealed.contains(unit) == true ||
-            switches.isHidden(unit) ||
-            separatedUnits.contains(unit)
+        if case .system(let item) = unit, restriction.hiddenItems.contains(item) {
+            return true
+        }
+        return switches.isHidden(unit) || separatedUnits.contains(unit)
     }
 
     /// The units to hide, going by the sections that are open.
@@ -316,14 +342,9 @@ final class MenuBarItemManager: ObservableObject {
             isChanged = true
         }
 
-        // Hiding the clock or Control Center takes a method that has side
-        // effects, so avoid it for everything else.
-        let plan = isSuspended ? nil : VisibilityPlan(.init(
-            layout: SectionLayout(hidden: units.filter(\.isPinned)),
-            runningBundleIDs: Set(NSWorkspace.shared.runningApplications.compactMap(\.bundleIdentifier)),
-            ownBundleID: Constants.bundleIdentifier
-        ))
-        if visibility.apply(plan) {
+        // While these are hidden, macOS also hides some of its indicators, and
+        // ignores clicks on the clock.
+        if restriction.hide(isSuspended ? [] : Set(units.compactMap(\.pinnedItem))) {
             isChanged = true
         }
 
@@ -401,6 +422,7 @@ final class MenuBarItemManager: ObservableObject {
         }
     }
 
+    /// Checks whether anything prevents items from being hidden.
     private func updateIssue() {
         let layout = effectiveLayout
         let hidesPinnedItems = layout.filter(\.isPinned) != SectionLayout()
@@ -414,7 +436,7 @@ final class MenuBarItemManager: ObservableObject {
             .noAccess
         } else if hidesPinnedItems, !MenuBarRestriction.isSupported {
             .unsupported
-        } else if hidesPinnedItems, visibility.wasRejected {
+        } else if hidesPinnedItems, restriction.wasRejected {
             .rejected
         } else if hidesPinnedItems, !Bundle.main.bundlePath.hasPrefix("/Applications/") {
             .notInApplications
@@ -432,7 +454,7 @@ final class MenuBarItemManager: ObservableObject {
     func showAllItems() {
         switches.hide(apps: [], preferences: [])
         divider.setPosition(nil)
-        visibility.apply(nil)
+        restriction.hide([])
     }
 }
 
@@ -494,6 +516,7 @@ extension MenuBarItemManager {
         (CGSessionCopyCurrentDictionary() as? [String: Any])?["CGSSessionScreenIsLocked"] as? Bool ?? false
     }
 
+    /// Returns the current environment.
     private func currentEnvironment() -> Environment {
         // macOS adds a new app to its switches as soon as it has an item, but
         // doesn't store the position until the item is moved.
@@ -512,6 +535,7 @@ extension MenuBarItemManager {
         )
     }
 
+    /// Updates the cache with the result of a read.
     private func apply(_ state: KnownState) {
         let snapshot = state.snapshot
         elements = snapshot.elements
@@ -539,6 +563,7 @@ extension MenuBarItemManager {
             let units = concealedUnits
             let state = KnownState(snapshot: await MenuBarReader.read(apps: apps, display: displayID), displayID: displayID)
             apply(state)
+            assignNewItems()
             guard units == concealedUnits, !isRearranging, !isSuspended, relocatedUnits.isEmpty else {
                 return
             }
@@ -561,6 +586,7 @@ extension MenuBarItemManager {
         rebuildCache(items: itemCache.managedItems, displayID: itemCache.displayID)
     }
 
+    /// Sorts the given items into sections.
     private func rebuildCache(items allItems: [MenuBarItem], displayID: CGDirectDisplayID?) {
         let layout = effectiveLayout
         let items = allItems.removingDuplicates().map { item in
@@ -649,6 +675,7 @@ extension MenuBarItemManager {
         }
     }
 
+    /// An error that can occur when moving an item.
     enum MoveError: LocalizedError {
         case noAccess
         case failed(String)
@@ -674,12 +701,6 @@ extension MenuBarItemManager {
             return
         }
 
-        let hiddenSection: HiddenSection? = switch section {
-        case .visible: nil
-        case .hidden: .hidden
-        case .alwaysHidden: .alwaysHidden
-        }
-
         if let unit = item.unit {
             let successor: HideUnit? = switch destination {
             case .leftOfItem(let target):
@@ -694,12 +715,55 @@ extension MenuBarItemManager {
                 if case .item(let bundleID, _) = unit {
                     layout.split(app: bundleID, into: siblings)
                 }
-                layout.move(unit, to: hiddenSection, before: successor)
+                layout.move(unit, to: section.hiddenSection, before: successor)
             }
         }
 
         if let destination {
             try await place(item, at: destination)
+        }
+    }
+
+    /// Assigns the items of apps that weren't in the menu bar before to the
+    /// section chosen by the user.
+    private func assignNewItems() {
+        guard let appState else {
+            return
+        }
+
+        let apps = Set(itemCache.managedItems.compactMap { item -> String? in
+            guard
+                case .app(let bundleID) = item.unit?.appUnit,
+                PreferenceSwitch(unit: .app(bundleID)) == nil,
+                bundleID != HideUnit.overrideIndicatorBundleID
+            else {
+                return nil
+            }
+            return bundleID
+        })
+
+        guard let knownApps = Defaults.stringArray(forKey: .knownApps) else {
+            // Nothing is new the first time the app runs.
+            let allApps = apps.union(switches.listedApps).union(PositionStore.load().bundleIDs)
+            Defaults.set(allApps.sorted(), forKey: .knownApps)
+            return
+        }
+
+        let newApps = apps.subtracting(knownApps).sorted()
+        guard !newApps.isEmpty else {
+            return
+        }
+        Defaults.set(knownApps + newApps, forKey: .knownApps)
+
+        let section = appState.settings.advanced.newItemsSection
+        guard let hiddenSection = section.hiddenSection else {
+            return
+        }
+        logger.debug("Moving new items of \(newApps, privacy: .public) to \(section.logString, privacy: .public)")
+        appState.layoutStore.updateAllLayouts { layout in
+            for app in newApps where layout.section(of: .app(app)) == nil {
+                layout.move(.app(app), to: hiddenSection)
+            }
         }
     }
 
@@ -721,7 +785,8 @@ extension MenuBarItemManager {
         }
         guard let changes else {
             logger.error("Unknown position of \(item.description, privacy: .public) or its destination")
-            if item.isOnScreen {
+            // The order of hidden items is part of the layout.
+            if item.isOnScreen, item.unit.flatMap(effectiveLayout.section(ofItem:)) == nil {
                 throw MoveError.failed(item.displayName)
             }
             return
@@ -887,7 +952,7 @@ extension MenuBarItemManager {
     func handleClockClick(at point: CGPoint) {
         guard
             !isSuspended,
-            visibility.currentPlan != nil,
+            !restriction.hiddenItems.isEmpty,
             let clock = itemCache.managedItems.first(where: { $0.unit == .system(.clock) }),
             clock.isOnScreen, clock.bounds.contains(point),
             let element = elements[clock.tag]
@@ -927,6 +992,7 @@ extension MenuBarItemManager {
         return true
     }
 
+    /// A Boolean value that indicates whether Notification Center is open.
     private var isNotificationCenterOpen: Bool {
         WindowInfo.createWindows(option: .onScreen).contains { window in
             window.layer > kCGNormalWindowLevel &&
@@ -955,6 +1021,7 @@ extension MenuBarItemManager {
         return false
     }
 
+    /// Clicks an item that is visible.
     private func press(_ item: MenuBarItem, with button: CGMouseButton) async {
         guard let item = current(item), let element = elements[item.tag] else {
             return

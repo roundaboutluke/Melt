@@ -39,12 +39,6 @@ struct MenuBarItem: Hashable, CustomStringConvertible {
         }
     }
 
-    /// A Boolean value that indicates whether this item is the privacy warning
-    /// about System & App Protection Override.
-    var isPrivacyIndicator: Bool {
-        sourceApplication?.bundleIdentifier.map(HideUnit.app) == .privacyIndicator
-    }
-
     /// A Boolean value that indicates whether this item can be hidden.
     var canBeHidden: Bool {
         unit != nil

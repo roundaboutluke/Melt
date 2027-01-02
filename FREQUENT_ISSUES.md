@@ -47,7 +47,7 @@ macOS doesn't allow the clock and Control Center to be moved.
 macOS 27.3 shows a Live Activity while an app uses this permission, and an icon for a while after. Other apps can cause this too, not just Melt.
 
 - **The Live Activity** can be turned off for each app in `System Settings` › `Privacy & Security` › `System & App Protection Override`.
-- **The icon** can't be hidden by any app, as it's a privacy warning from macOS. It should go away when you lock your Mac, until an app uses the permission again.
+- **The icon** can be dragged into a hidden section in Melt's settings. It's a privacy notice from macOS, so you won't see anymore that an app has used the permission. If you leave it visible, it should go away when you lock your Mac, until an app uses the permission again.
 
 Melt only uses the permission when it has to: when it opens, when you first show hidden icons or your apps have changed, when you ⌘-drag icons, and in the Melt Bar, search, and settings.
 

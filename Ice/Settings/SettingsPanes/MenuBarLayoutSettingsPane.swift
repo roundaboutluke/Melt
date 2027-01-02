@@ -166,7 +166,7 @@ extension MenuBarItemManager.Issue {
     var message: LocalizedStringKey {
         switch self {
         case .unsupported:
-            "This version of macOS doesn't support hiding the clock or Control Center."
+            "This version of macOS doesn't let apps hide the clock or Control Center."
         case .rejected:
             "macOS refused to hide the clock or Control Center. Try logging out and back in."
         case .notInApplications:

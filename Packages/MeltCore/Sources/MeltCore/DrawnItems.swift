@@ -17,9 +17,8 @@ public enum DrawnItems {
     ///   - reported: The frames the app reports for its items.
     ///   - drawn: The frames that macOS draws for that same app.
     public static func match(reported: [CGRect], drawn: [CGRect]) -> [CGRect?] {
-        // The common case. Equal counts mean that all of the app's items are
-        // drawn, so they correspond in order, even if the reported frames are
-        // out of date.
+        // All of the app's items are drawn, so they are in the same order, even
+        // if the reported frames are out of date.
         if reported.count == drawn.count {
             let reportedOrder = reported.indices.sorted { reported[$0].minX < reported[$1].minX }
             let drawnSorted = drawn.sorted { $0.minX < $1.minX }
@@ -29,8 +28,7 @@ public enum DrawnItems {
             }
             return result
         }
-        // Otherwise some items didn't fit. Pair up the ones that overlap, each
-        // drawn frame being used at most once.
+        // Some items didn't fit. Match the ones that overlap.
         var remaining = drawn
         return reported.map { frame in
             let best = remaining.indices
@@ -43,6 +41,7 @@ public enum DrawnItems {
         }
     }
 
+    /// Returns the width of the area that two frames share.
     private static func overlap(_ lhs: CGRect, _ rhs: CGRect) -> CGFloat {
         max(0, min(lhs.maxX, rhs.maxX) - max(lhs.minX, rhs.minX))
     }

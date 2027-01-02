@@ -372,6 +372,11 @@ final class MenuBarOverlayPanel: NSPanel {
     override func isAccessibilityElement() -> Bool {
         return false
     }
+
+    /// Overrides a private property of `NSWindow`. Siri would otherwise mistake
+    /// this app for the one that the user is looking at.
+    @objc(_ignoreForIntelligence)
+    var ignoreForIntelligence: Bool { true }
 }
 
 // MARK: - Content View

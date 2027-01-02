@@ -5,9 +5,9 @@
 
 /// Keeps track of the items that were turned off by this app.
 ///
-/// The switches stay the way they are if the app crashes, so this is saved
-/// before any of them is changed. It's also what tells these items apart from
-/// those that the user turned off in System Settings, which must stay off.
+/// This is stored before anything changes, so that the items can be turned on
+/// again after a crash. Items that the user turned off in System Settings aren't
+/// included, as they have to stay off.
 public struct SwitchJournal: Hashable, Codable, Sendable {
     /// What has to be done to get from one state to another.
     public struct Changes: Hashable, Sendable {
@@ -23,9 +23,11 @@ public struct SwitchJournal: Hashable, Codable, Sendable {
 
     /// The identifiers of the entries of the ``AllowList`` that were turned off.
     public private(set) var entries = Set<String>()
+
     /// The values that preferences had before, by the switch's identifier.
     public private(set) var preferences = [String: Int]()
 
+    /// Creates an empty journal.
     public init() { }
 
     /// Returns a journal that contains the changes of both.

@@ -9,12 +9,14 @@
 /// larger ones are further to the left. macOS only looks at it when an item
 /// appears, which is why an item has to be turned off to move it this way.
 public struct ItemPositions: Hashable, Sendable {
+    /// The positions, by the names that macOS uses for the items.
     public private(set) var values: [String: Double]
 
     /// The prefix of the names of the divider's own items, whose positions are
     /// based on those of the others.
     public static let dividerPrefix = "Melt.Divider."
 
+    /// Creates an instance with the given positions.
     public init(_ values: [String: Double]) {
         self.values = values
     }
@@ -101,6 +103,7 @@ public struct ItemPositions: Hashable, Sendable {
         return Dictionary(uniqueKeysWithValues: keys.enumerated().map { ($1, others + 10 * Double($0 + 1)) })
     }
 
+    /// Returns the positions of all items except for the given ones.
     private func others(_ keys: Set<String>) -> Dictionary<String, Double>.Values {
         values.filter { !keys.contains($0.key) && !$0.key.contains(Self.dividerPrefix) }.values
     }

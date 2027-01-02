@@ -35,8 +35,5 @@ enum Constants {
     /// The URL of Ice, which the project is based on.
     static let iceURL = URL(string: "https://github.com/jordanbaird/Ice")!
 
-    /// The URL to download new versions from.
-    static let releasesURL = projectURL.appending(path: "releases")
-
     // swiftlint:enable force_unwrapping
 }
