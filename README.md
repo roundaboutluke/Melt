@@ -28,7 +28,15 @@ It is maintained by [@roundaboutluke](https://github.com/roundaboutluke), and is
 
 ## Install
 
-There is no download yet, so [build it yourself](#build). Then move Melt to the **Applications** folder.
+You need macOS 27.
+
+1. Download the zip file of the [latest release](https://github.com/roundaboutluke/Melt/releases/latest), and open it.
+2. Move Melt to the **Applications** folder, then open it. macOS says that it can't verify Melt.
+3. Go to `System Settings` › `Privacy & Security`, scroll down, and click **Open Anyway** next to the message about Melt.
+
+You only have to do this once. macOS asks because Melt isn't notarized by Apple, which requires a paid developer account. If you'd rather not trust the download, [build Melt yourself](#build).
+
+Melt asks whether to check for updates automatically. You can also do that in its settings, under `About`. Updates come from the releases on GitHub.
 
 If you used Ice 0.11.13 or later, Melt takes over your settings the first time it runs. You need to sort your items into sections again.
 
@@ -132,7 +140,21 @@ Run the tests with `swift test` in `Packages/MeltCore`.
 
 ### Automatic updates
 
-Melt includes [Sparkle](https://sparkle-project.org), but updates are off until there is somewhere to get them from. To turn them on, add `SUFeedURL` and `SUPublicEDKey` to [`Info.plist`](Ice/Resources/Info.plist).
+Melt uses [Sparkle](https://sparkle-project.org) to update itself. Its feed is the file `appcast.xml` of the latest release on GitHub. Both the feed and the download have to be signed with the key that belongs to `SUPublicEDKey` in [`Info.plist`](Ice/Resources/Info.plist), so Melt refuses anything that was changed.
+
+If you fork Melt, replace that key and `SUFeedURL` with your own.
+
+### Releases
+
+GitHub [builds and publishes](.github/workflows/release.yml) a release as soon as there is a new version on the `main` branch. To make one:
+
+1. Change `MARKETING_VERSION` and increase `CURRENT_PROJECT_VERSION` in the Xcode project, for both configurations. The updater only looks at the latter.
+2. Add a section for the version to [`CHANGELOG.md`](CHANGELOG.md).
+3. Merge that into `main`.
+
+This needs the repository secret `RELEASE_KEYS`, which [`package-release.sh`](Scripts/package-release.sh) describes. Keep a backup of it. Without the keys, existing copies of Melt can't update themselves anymore.
+
+Releases are signed with a certificate that only exists for this purpose. It doesn't make macOS trust Melt, but it lets macOS recognize new versions, so permissions carry over.
 
 ## Credits
 

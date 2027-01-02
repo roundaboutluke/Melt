@@ -3,13 +3,22 @@ on:
   push:
     branches: [ "main" ]
   pull_request:
+permissions:
+  contents: read
 jobs:
   core:
-    # The app itself needs Xcode 27 to build. This only covers the logic in
-    # MeltCore, which runs anywhere.
-    runs-on: macos-latest
+    runs-on: xcode-27
     steps:
       - uses: actions/checkout@v4
       - name: Test MeltCore
         run: swift test
         working-directory: Packages/MeltCore
+  app:
+    runs-on: xcode-27
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build Melt
+        run: >
+          xcodebuild -project Ice.xcodeproj -scheme Melt -configuration Release
+          -destination 'generic/platform=macOS' -derivedDataPath build
+          -onlyUsePackageVersionsFromResolvedFile build

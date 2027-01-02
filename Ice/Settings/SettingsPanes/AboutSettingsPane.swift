@@ -15,10 +15,6 @@ struct AboutSettingsPane: View {
         Bundle.main.url(forResource: "Acknowledgements", withExtension: "pdf")!
     }
 
-    private var iceURL: URL {
-        URL(string: "https://github.com/jordanbaird/Ice")!
-    }
-
     private var maintainerCredit: AttributedString {
         let name = Constants.maintainerName
         var credit = AttributedString("Maintained by @\(name)")
@@ -168,7 +164,7 @@ struct AboutSettingsPane: View {
                 openURL(Constants.projectURL.appending(path: "issues"))
             }
             Button("Based on Ice") {
-                openURL(iceURL)
+                openURL(Constants.iceURL)
             }
         }
         .padding(8)
