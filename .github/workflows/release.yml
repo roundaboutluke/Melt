@@ -1,0 +1,74 @@
+name: Release
+# Publishes a release when the version on the main branch doesn't have one yet.
+on:
+  push:
+    branches: [ "main" ]
+  workflow_dispatch:
+concurrency:
+  group: release
+permissions:
+  contents: read
+jobs:
+  release:
+    if: github.repository == 'roundaboutluke/Melt' && github.ref == 'refs/heads/main'
+    runs-on: xcode-27
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check the version
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(sed -n 's/.*MARKETING_VERSION = "\{0,1\}\([^";]*\).*/\1/p' Ice.xcodeproj/project.pbxproj | sort -u)
+          build=$(sed -n 's/.*CURRENT_PROJECT_VERSION = \([0-9]*\);.*/\1/p' Ice.xcodeproj/project.pbxproj | sort -u)
+          if [[ ! $version =~ ^[0-9A-Za-z.-]+$ || ! $build =~ ^[0-9]+$ ]]; then
+            echo "::error::The version or build number differs between configurations."
+            exit 1
+          fi
+          releases=$(gh release list --repo "$GITHUB_REPOSITORY" --limit 200 --json tagName --jq '.[].tagName')
+          if grep -qxF -- "$version" <<< "$releases"; then
+            echo "Melt $version has already been released."
+            exit 0
+          fi
+          if [[ -n $releases ]]; then
+            # The updater compares build numbers, not versions.
+            latest=$(curl -fsSL "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/latest/download/appcast.xml" | sed -n 's:.*<sparkle\:version>\([0-9]*\)<.*:\1:p' | sort -n | tail -1)
+            if (( build <= ${latest:?} )); then
+              echo "::error::CURRENT_PROJECT_VERSION has to be greater than $latest."
+              exit 1
+            fi
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: Build
+        if: steps.version.outputs.version
+        run: >
+          xcodebuild -project Ice.xcodeproj -scheme Melt -configuration Release
+          -destination 'generic/platform=macOS' -derivedDataPath build
+          -onlyUsePackageVersionsFromResolvedFile build
+      - name: Sign and pack
+        if: steps.version.outputs.version
+        env:
+          RELEASE_KEYS: ${{ secrets.RELEASE_KEYS }}
+        run: >
+          Scripts/package-release.sh build/Build/Products/Release/Melt.app
+          build/SourcePackages/artifacts/sparkle/Sparkle/bin dist
+      - name: Publish
+        if: steps.version.outputs.version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          {
+            cat "dist/Melt-$VERSION.md"
+            echo
+            echo "**[How to install Melt]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY#install)** · \`appcast.xml\` is only used by Melt's updater."
+          } > notes.md
+          # The updater gets its feed from the latest release, which can't be a
+          # prerelease.
+          gh release create "$VERSION" "dist/Melt-$VERSION.zip" dist/appcast.xml \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "Melt $VERSION" --notes-file notes.md --latest

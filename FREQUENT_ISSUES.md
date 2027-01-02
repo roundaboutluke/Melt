@@ -16,7 +16,7 @@ To get to the settings without the icon, open Melt again, or run `open melt://se
 
 ## Melt asks for permissions that are already granted
 
-If you build Melt yourself, macOS considers each build to be a different app. `System Settings` still shows Melt as turned on, but that only applies to the older build, and turning it off and on again doesn't help. Quit Melt, then remove the old permissions in Terminal:
+Updates keep the permissions. But if you build Melt yourself, or switch between your own build and a release, macOS considers each build to be a different app. `System Settings` still shows Melt as turned on, but that only applies to the older build, and turning it off and on again doesn't help. Quit Melt, then remove the old permissions in Terminal:
 
 ```sh
 tccutil reset Accessibility io.github.roundaboutluke.Melt
