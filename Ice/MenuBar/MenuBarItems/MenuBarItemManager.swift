@@ -107,6 +107,7 @@ final class MenuBarItemManager: ObservableObject {
     /// reading the menu bar.
     private struct Environment: Hashable {
         var displayID: CGDirectDisplayID?
+        var displayFrames: [CGDirectDisplayID: CGRect]
         /// The apps that macOS has ever shown an item of.
         var knownApps: Set<String>
         /// The running ones. Those that are only running while their item is
@@ -182,7 +183,6 @@ final class MenuBarItemManager: ObservableObject {
             .merge(
                 with: Timer.publish(every: 5, tolerance: 1, on: .main, in: .default).autoconnect().replace(with: ()),
                 NotificationCenter.default.publisher(for: NSApplication.didChangeScreenParametersNotification)
-                    .handleEvents(receiveOutput: { [weak self] _ in self?.knownStates.removeAll() })
                     .replace(with: ())
             )
             .debounce(for: 1, scheduler: DispatchQueue.main)
@@ -224,7 +224,7 @@ final class MenuBarItemManager: ObservableObject {
         guard let appState else {
             return SectionLayout()
         }
-        let layout = appState.layoutStore.activeProfile.layout
+        let layout = appState.layoutStore.activeProfile.layout.filter { $0 != .privacyIndicator }
         if appState.settings.advanced.enableAlwaysHiddenSection {
             return layout
         }
@@ -465,6 +465,9 @@ extension MenuBarItemManager {
 
     /// Updates the cache, but only reads the menu bar if it may have changed.
     func refreshItems() async {
+        guard !Self.isScreenLocked else {
+            return
+        }
         let environment = currentEnvironment()
         if environment != self.environment {
             self.environment = environment
@@ -485,6 +488,12 @@ extension MenuBarItemManager {
         }
     }
 
+    /// A Boolean value that indicates whether the lock screen is shown. There
+    /// is no point in reading the menu bar then.
+    private static var isScreenLocked: Bool {
+        (CGSessionCopyCurrentDictionary() as? [String: Any])?["CGSSessionScreenIsLocked"] as? Bool ?? false
+    }
+
     private func currentEnvironment() -> Environment {
         // macOS adds a new app to its switches as soon as it has an item, but
         // doesn't store the position until the item is moved.
@@ -497,6 +506,7 @@ extension MenuBarItemManager {
         }
         return Environment(
             displayID: Bridging.getActiveMenuBarDisplayID(),
+            displayFrames: Dictionary(NSScreen.screens.map { ($0.displayID, $0.frame) }) { $1 },
             knownApps: knownApps.subtracting(agents),
             runningApps: Set(apps.map(\.processIdentifier))
         )

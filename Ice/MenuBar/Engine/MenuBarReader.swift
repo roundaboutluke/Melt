@@ -160,6 +160,8 @@ enum MenuBarReader {
 
         let overflowingFrames = Set(drawn.lazy.filter(\.isOverflowing).map(\.frame))
 
+        let isPrivacyIndicator = app.bundleID.map(HideUnit.app) == .privacyIndicator
+
         return candidates.enumerated().map { index, candidate in
             let isOverflowing = frames[index].map(overflowingFrames.contains) ?? false
             // Labels often contain live information, such as the weather, so
@@ -173,12 +175,15 @@ enum MenuBarReader {
             } else if candidates.count > 1 {
                 displayName += " (\(candidate.element.label ?? String(index + 1)))"
             }
+            if isPrivacyIndicator {
+                displayName = "System & App Protection Override"
+            }
             let item = MenuBarItem(
                 tag: MenuBarItemTag(namespace: namespace, title: title),
                 ownerPID: app.pid,
                 bounds: frames[index] ?? candidate.frame,
                 isOnScreen: frames[index] != nil && !isOverflowing,
-                unit: app.bundleID.map { bundleID in
+                unit: isPrivacyIndicator ? nil : app.bundleID.map { bundleID in
                     candidates.count > 1 ? .item(bundleID: bundleID, title: title) : .app(bundleID)
                 },
                 displayName: displayName

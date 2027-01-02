@@ -56,7 +56,7 @@ macOS 27.3 shows a Live Activity in the menu bar while an app uses the permissio
 - when you first show the hidden items, or an app with an item was opened or has quit since
 - when you ⌘-drag items, or use the Melt Bar, search, or Melt's settings
 
-If you'd rather not see the Live Activity, turn it off for Melt in `System & App Protection Override`. macOS always shows the icon.
+If you'd rather not see the Live Activity, turn it off for Melt in `System & App Protection Override`. The icon is a privacy warning that macOS doesn't allow to be hidden, so Melt doesn't either. It goes away when you lock your Mac, until an app uses the permission again.
 
 Clicks right next to the items don't show the hidden ones, as that's where macOS puts its indicators.
 
