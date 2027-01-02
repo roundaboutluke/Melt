@@ -13,12 +13,15 @@ public enum HiddenSection: String, CaseIterable, Codable, Sendable {
 
 /// Which units belong to which hidden section, in display order.
 ///
-/// Units that aren't listed are visible. That makes "visible" the safe default:
-/// a newly installed app can never vanish without the user having asked for it.
+/// Units that aren't listed are visible.
 public struct SectionLayout: Hashable, Codable, Sendable {
+    /// The units in the hidden section.
     public private(set) var hidden: [HideUnit]
+
+    /// The units in the always-hidden section.
     public private(set) var alwaysHidden: [HideUnit]
 
+    /// Creates a layout with the given sections.
     public init(hidden: [HideUnit] = [], alwaysHidden: [HideUnit] = []) {
         self.hidden = []
         self.alwaysHidden = []

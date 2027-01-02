@@ -1,6 +1,6 @@
 //
 //  MenuBarItemClick.swift
-//  Melt
+//  Ice
 //
 
 import CoreGraphics
@@ -24,13 +24,14 @@ enum MenuBarItemClick {
         MouseHelpers.showCursor()
     }
 
-    /// Interfering with a click or drag of the user could do anything.
+    /// Waits until the user isn't clicking or dragging anything.
     private static func waitUntilMouseIsFree() async {
         for _ in 0..<100 where MouseHelpers.isButtonPressed() {
             try? await Task.sleep(for: .milliseconds(20))
         }
     }
 
+    /// Posts a mouse event.
     private static func post(_ type: CGEventType, at point: CGPoint, button: CGMouseButton) {
         let event = CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: point, mouseButton: button)
         event?.flags = []

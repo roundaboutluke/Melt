@@ -15,6 +15,14 @@ You have to [grant permissions again](FREQUENT_ISSUES.md#melt-asks-for-permissio
 
 Run the tests with `swift test` in `Packages/MeltCore`, and check the style with `swiftlint --strict`.
 
+## Code style
+
+Melt stays close to [Ice](https://github.com/jordanbaird/Ice), so that its code remains familiar and fixes can move between the two:
+
+- Keep the names and structure of Ice's code, such as `IceBar`, even if the app calls it Melt Bar.
+- Change only what you need to, and prefer the way Ice already does something.
+- Write short functions and comments, and document each member like the code around it.
+
 ## How it works
 
 Melt hides icons with the switches that macOS has for them in `System Settings` › `Menu Bar`. macOS also remembers a position for each icon, but only looks at it when the icon appears. So to move one, Melt turns it off, changes the position, and turns it back on.
@@ -25,7 +33,8 @@ There are a few exceptions:
 
 - **Some icons of an app:** macOS can only turn off all of them. To hide just some, Melt moves them to the left end, and adds a blank item that pushes them out of the menu bar.
 - **Weather** comes from a background process, `WeatherMenu`, that Melt has to stop and start. A blank item would be faster, but leaves a visible gap.
-- **The clock and Control Center** have no switch. Hiding them takes a private part of macOS that affects some indicators as well.
+- **The clock and Control Center** have no switch. Hiding them takes a private part of macOS that affects some indicators as well, and that is reserved for Apple's own apps from macOS 27.4.
+- **The System & App Protection Override icon** isn't listed in System Settings. Melt adds a switch for it once you hide it.
 
 | Part | Location |
 | --- | --- |

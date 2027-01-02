@@ -1,6 +1,6 @@
 //
 //  Intents.swift
-//  Melt
+//  Ice
 //
 
 import AppIntents
@@ -15,6 +15,7 @@ private enum IntentError: Error, CustomLocalizedStringResourceConvertible {
     }
 }
 
+/// Returns the shared app state, or throws an error if the app isn't set up.
 @MainActor
 private func readyAppState() throws -> AppState {
     guard let appState = AppDelegate.shared?.appState, appState.isReady else {
@@ -25,6 +26,7 @@ private func readyAppState() throws -> AppState {
 
 // MARK: - Sections
 
+/// A section that can be chosen in the Shortcuts app.
 enum SectionEntity: String, AppEnum {
     case hidden
     case alwaysHidden
@@ -35,6 +37,7 @@ enum SectionEntity: String, AppEnum {
         .alwaysHidden: "Always-Hidden",
     ]
 
+    /// The name of the section.
     var name: MenuBarSection.Name {
         switch self {
         case .hidden: .hidden
@@ -43,6 +46,7 @@ enum SectionEntity: String, AppEnum {
     }
 }
 
+/// Something that can be done to a section.
 enum SectionOperation: String, AppEnum {
     case toggle
     case show
@@ -56,6 +60,7 @@ enum SectionOperation: String, AppEnum {
     ]
 }
 
+/// An action that shows or hides a section.
 struct ChangeSectionIntent: AppIntent {
     static let title: LocalizedStringResource = "Show or Hide Section"
     static let description = IntentDescription("Shows or hides a section of the menu bar.")
@@ -85,6 +90,7 @@ struct ChangeSectionIntent: AppIntent {
 
 // MARK: - Profiles
 
+/// A profile that can be chosen in the Shortcuts app.
 struct ProfileEntity: AppEntity {
     static let typeDisplayRepresentation: TypeDisplayRepresentation = "Profile"
     static let defaultQuery = ProfileQuery()
@@ -97,6 +103,7 @@ struct ProfileEntity: AppEntity {
     }
 }
 
+/// A query that finds profiles.
 struct ProfileQuery: EntityQuery {
     @MainActor
     func entities(for identifiers: [UUID]) async throws -> [ProfileEntity] {
@@ -109,6 +116,7 @@ struct ProfileQuery: EntityQuery {
     }
 }
 
+/// An action that switches to another profile.
 struct SelectProfileIntent: AppIntent {
     static let title: LocalizedStringResource = "Switch Profile"
     static let description = IntentDescription("Switches to another menu bar layout.")
@@ -129,6 +137,7 @@ struct SelectProfileIntent: AppIntent {
 
 // MARK: - Items
 
+/// A menu bar item that can be chosen in the Shortcuts app.
 struct ItemEntity: AppEntity {
     static let typeDisplayRepresentation: TypeDisplayRepresentation = "Menu Bar Item"
     static let defaultQuery = ItemQuery()
@@ -141,6 +150,7 @@ struct ItemEntity: AppEntity {
     }
 }
 
+/// A query that finds menu bar items.
 struct ItemQuery: EntityQuery {
     @MainActor
     func entities(for identifiers: [String]) async throws -> [ItemEntity] {
@@ -155,6 +165,7 @@ struct ItemQuery: EntityQuery {
     }
 }
 
+/// An action that clicks a menu bar item.
 struct ActivateItemIntent: AppIntent {
     static let title: LocalizedStringResource = "Click Menu Bar Item"
     static let description = IntentDescription("Clicks an item in the menu bar, showing it first if it's hidden.")

@@ -3,16 +3,27 @@
 //  Ice
 //
 
+import MeltCore
 import SwiftUI
 
 /// A representation of a section in a menu bar.
 @MainActor
 final class MenuBarSection {
     /// The name of a menu bar section.
-    enum Name: CaseIterable {
+    enum Name: Int, CaseIterable {
         case visible
         case hidden
         case alwaysHidden
+
+        /// The section that stores the items in a layout, or `nil` if the
+        /// section is always visible.
+        var hiddenSection: HiddenSection? {
+            switch self {
+            case .visible: nil
+            case .hidden: .hidden
+            case .alwaysHidden: .alwaysHidden
+            }
+        }
 
         /// A string to show in the interface.
         var displayString: String {
@@ -56,7 +67,10 @@ final class MenuBarSection {
 
     /// A Boolean value that indicates whether the Ice Bar should be used.
     private var useIceBar: Bool {
-        appState?.settings.general.useIceBar ?? false
+        guard let appState else {
+            return false
+        }
+        return appState.settings.general.shouldUseIceBar(on: screenForIceBar)
     }
 
     /// A weak reference to the menu bar manager.
@@ -156,7 +170,9 @@ final class MenuBarSection {
         }
 
         guard controlItem.isAddedToMenuBar else {
-            return // The section is disabled.
+            // The section is disabled.
+            // TODO: Can we use isEnabled for this check?
+            return
         }
 
         if useIceBar {
@@ -211,11 +227,13 @@ final class MenuBarSection {
             return
         }
 
+        let isShowingIceBar = menuBarManager.iceBarPanel.currentSection != nil
+
         menuBarManager.iceBarPanel.close() // Make sure Ice Bar is always closed.
         menuBarManager.showOnHoverAllowed = true
 
         switch name {
-        case _ where useIceBar, .visible, .hidden:
+        case _ where useIceBar || isShowingIceBar, .visible, .hidden:
             for section in menuBarManager.sections {
                 section.controlItem.state = .hideSection
             }

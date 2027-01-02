@@ -1,6 +1,6 @@
 //
 //  URLCommand.swift
-//  Melt
+//  Ice
 //
 
 import Foundation
@@ -17,6 +17,7 @@ enum URLCommand: Equatable {
     case settings
     case profile(String)
 
+    /// Creates a command from the given URL.
     init?(_ url: URL) {
         guard
             url.scheme?.lowercased() == "melt",
@@ -48,6 +49,7 @@ enum URLCommand: Equatable {
         }
     }
 
+    /// Performs the command.
     @MainActor
     func perform(appState: AppState) {
         switch self {

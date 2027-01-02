@@ -61,61 +61,6 @@ private let battery = HideUnit.system(.battery)
     }
 }
 
-@Suite struct VisibilityPlanTests {
-    private func plan(
-        _ layout: SectionLayout,
-        revealed: Set<HiddenSection> = [],
-        exempt: Set<HideUnit> = [],
-        running: Set<String> = ["a", "b", "c", melt]
-    ) -> VisibilityPlan? {
-        VisibilityPlan(.init(
-            layout: layout,
-            revealedSections: revealed,
-            exemptUnits: exempt,
-            runningBundleIDs: running,
-            ownBundleID: melt
-        ))
-    }
-
-    @Test func nothingToHideMeansNoRestriction() {
-        #expect(plan(SectionLayout()) == nil)
-        #expect(plan(SectionLayout(hidden: [a]), revealed: [.hidden]) == nil)
-        #expect(plan(SectionLayout(hidden: [a]), exempt: [a]) == nil)
-        #expect(plan(SectionLayout(hidden: [.app("notRunning")])) == nil)
-    }
-
-    @Test func allowsEverythingExceptHidden() throws {
-        let plan = try #require(plan(SectionLayout(hidden: [a, battery])))
-        #expect(!plan.allowedBundleIDs.contains("a"))
-        #expect(plan.allowedBundleIDs.isSuperset(of: ["b", "c", melt]))
-        #expect(plan.allowedSystemItems == Set(SystemItem.allCases.filter(\.isRestrictable)).subtracting([.battery]))
-    }
-
-    @Test func revealingHiddenKeepsAlwaysHiddenConcealed() throws {
-        let layout = SectionLayout(hidden: [a], alwaysHidden: [b])
-        #expect(try #require(plan(layout, revealed: [.hidden])).concealed == [b])
-        #expect(plan(layout, revealed: [.hidden, .alwaysHidden]) == nil)
-    }
-
-    @Test func neverHidesItselfOrSystemHosts() {
-        let hosts = SystemItem.hostBundleIDs.map { HideUnit.app($0) }
-        let layout = SectionLayout(hidden: [.app(melt)] + hosts)
-        #expect(plan(layout, running: SystemItem.hostBundleIDs.union([melt])) == nil)
-    }
-
-    @Test func updatesOnlyWhenTheBarWouldChange() throws {
-        let layout = SectionLayout(hidden: [a])
-        let current = try #require(plan(layout))
-        #expect(current.requiresUpdate(from: nil))
-        #expect(!current.requiresUpdate(from: current))
-        // An allowed app quit: nothing to redraw.
-        #expect(try !#require(plan(layout, running: ["a", "b", melt])).requiresUpdate(from: current))
-        // A new app launched: it has to be allowed, or it'd be invisible.
-        #expect(try #require(plan(layout, running: ["a", "b", "c", "new", melt])).requiresUpdate(from: current))
-        #expect(try #require(plan(SectionLayout(hidden: [b]))).requiresUpdate(from: current))
-    }
-}
-
 @Suite struct ProfileTests {
     @Test func lastProfileCannotBeRemoved() {
         var library = ProfileLibrary()
@@ -305,6 +250,25 @@ private let battery = HideUnit.system(.battery)
             #expect(list.entries(for: .init(bundleID: "x", path: "/tmp/My")).isEmpty)
         }
         #expect(try list([binary, entry(false)]).isAllowed(url) == false)
+    }
+
+    @Test func addsEntryWithTheSameStructure() throws {
+        let binary = ["adhocBinary": ["_0": ["relative": "file:///tmp/X"]]]
+        let other: [Any] = [binary, entry(false, locations: [binary])]
+        let existing: [Any] = [bundle("a"), entry(false, locations: [bundle("a")])]
+        var list = try list(other + existing)
+        let isAdded = list.addEntry(for: "b")
+        #expect(isAdded)
+
+        let result = try PropertyListSerialization.propertyList(from: list.encoded(), format: nil) as? NSArray
+        #expect(result == other + existing + [bundle("b"), entry(true, locations: [bundle("b")])] as NSArray)
+    }
+
+    @Test func addsNoEntryWithoutAnExample() throws {
+        var list = try list([bundle("a"), entry(true, locations: [bundle("a"), bundle("a.helper")])])
+        let isAdded = list.addEntry(for: "b")
+        #expect(!isAdded)
+        #expect(list.identifiers == ["a"])
     }
 
     @Test func toleratesUnknownContents() throws {

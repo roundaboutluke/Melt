@@ -27,12 +27,16 @@ struct AdvancedSettingsPane: View {
         IceForm {
             IceSection("Menu Bar Sections") {
                 enableAlwaysHiddenSection
+                newItemsSection
             }
             IceSection("Other") {
                 hideApplicationMenus
                 enableSecondaryContextMenu
                 showOnHoverDelay
                 tempShowInterval
+            }
+            IceSection("Settings") {
+                settingsFile
             }
             IceSection("Permissions") {
                 allPermissions
@@ -46,6 +50,18 @@ struct AdvancedSettingsPane: View {
             "Enable the always-hidden section",
             isOn: $settings.enableAlwaysHiddenSection
         )
+    }
+
+    @ViewBuilder
+    private var newItemsSection: some View {
+        IcePicker("New items appear in", selection: $settings.newItemsSection) {
+            ForEach(MenuBarSection.Name.allCases, id: \.self) { section in
+                if section != .alwaysHidden || settings.enableAlwaysHiddenSection {
+                    Text(section.localized).tag(section)
+                }
+            }
+        }
+        .annotation("The section for the items of apps that weren't in the menu bar before.")
     }
 
     @ViewBuilder
@@ -123,6 +139,18 @@ struct AdvancedSettingsPane: View {
     }
 
     @ViewBuilder
+    private var settingsFile: some View {
+        LabeledContent("Back up or move your settings") {
+            Button("Import…") {
+                importSettings()
+            }
+            Button("Export…") {
+                exportSettings()
+            }
+        }
+    }
+
+    @ViewBuilder
     private var allPermissions: some View {
         ForEach(appState.permissions.allPermissions) { permission in
             LabeledContent {
@@ -142,6 +170,36 @@ struct AdvancedSettingsPane: View {
                 Text(permission.title)
             }
             .frame(height: 22)
+        }
+    }
+
+    private func exportSettings() {
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.propertyList]
+        panel.nameFieldStringValue = "Melt Settings"
+        guard panel.runModal() == .OK, let url = panel.url else {
+            return
+        }
+        do {
+            try SettingsFile.exportSettings(to: url)
+        } catch {
+            NSAlert(error: error).present(in: NSApp.keyWindow)
+        }
+    }
+
+    private func importSettings() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.propertyList]
+        panel.message = "This replaces your current settings and reopens Melt."
+        panel.prompt = "Import"
+        guard panel.runModal() == .OK, let url = panel.url else {
+            return
+        }
+        do {
+            try SettingsFile.importSettings(from: url)
+            try appState.relaunch()
+        } catch {
+            NSAlert(error: error).present(in: NSApp.keyWindow)
         }
     }
 }

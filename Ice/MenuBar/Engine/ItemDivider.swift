@@ -1,6 +1,6 @@
 //
 //  ItemDivider.swift
-//  Melt
+//  Ice
 //
 
 import Cocoa
@@ -9,9 +9,8 @@ import MeltCore
 /// Hides every item to the left of it.
 ///
 /// macOS can only turn off all items of an app at once. To hide just some of
-/// them, they're put at the left end of the menu bar, with the divider next to
-/// them. It consists of blank items that don't fit in the menu bar. See
-/// ``DividerMetrics`` for why that hides the items next to them.
+/// them, they are put at the left end of the menu bar, next to a divider that
+/// doesn't fit in the menu bar. See ``DividerMetrics``.
 @MainActor
 final class ItemDivider {
     /// The prefix of the accessibility identifiers of the divider's items.
@@ -20,7 +19,10 @@ final class ItemDivider {
     /// The position of the divider, or `nil` if it isn't in the menu bar.
     private(set) var position: Double?
 
+    /// The blank items that the divider consists of.
     private var statusItems = [NSStatusItem]()
+
+    /// The size of the blank items.
     private var metrics = DividerMetrics(displayWidths: [])
 
     /// Shows the divider at a position, or removes it from the menu bar.
@@ -51,10 +53,12 @@ final class ItemDivider {
         return true
     }
 
+    /// Returns the identifier of the blank item at an index.
     private func identifier(at index: Int) -> String {
         "\(Self.identifierPrefix)\(index)"
     }
 
+    /// Creates the blank item at an index.
     private func makeStatusItem(at index: Int) -> NSStatusItem {
         let item = NSStatusBar.system.statusItem(withLength: 0)
         item.autosaveName = identifier(at: index)

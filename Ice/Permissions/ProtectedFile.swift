@@ -1,6 +1,6 @@
 //
 //  ProtectedFile.swift
-//  Melt
+//  Ice
 //
 
 import Cocoa
@@ -17,6 +17,7 @@ enum ProtectedFile: String, CaseIterable {
     /// The order of the items.
     case positions
 
+    /// The logger for file access.
     private static let logger = Logger(category: "ProtectedFile")
 
     /// The domain to use with `CFPreferences`.
@@ -30,6 +31,7 @@ enum ProtectedFile: String, CaseIterable {
         return NSHomeDirectory() + "/Library/Group Containers/\(container)/Library/Preferences/\(name)"
     }
 
+    /// The URL of the file.
     nonisolated var url: URL {
         URL(filePath: preferencesDomain + ".plist")
     }
@@ -44,7 +46,10 @@ enum ProtectedFile: String, CaseIterable {
         return true
     }
 
-    private var bookmarkKey: String { "Bookmark \(rawValue)" }
+    /// The key that the access to the file is stored with.
+    private var bookmarkKey: String {
+        "Bookmark \(rawValue)"
+    }
 
     /// Restores the access that was granted before.
     ///

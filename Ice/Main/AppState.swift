@@ -253,4 +253,17 @@ final class AppState: ObservableObject {
         }
         NSApp.deactivate()
     }
+
+    /// Quits the app and opens it again.
+    func relaunch() throws {
+        let process = Process()
+        process.executableURL = URL(filePath: "/bin/sh")
+        process.arguments = [
+            "-c",
+            "while kill -0 \(ProcessInfo.processInfo.processIdentifier); do sleep 0.1; done; open \"$0\"",
+            Bundle.main.bundlePath,
+        ]
+        try process.run()
+        NSApp.terminate(nil)
+    }
 }

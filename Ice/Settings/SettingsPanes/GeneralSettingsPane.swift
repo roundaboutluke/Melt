@@ -176,6 +176,7 @@ struct GeneralSettingsPane: View {
     private var iceBarOptions: some View {
         useIceBar
         if settings.useIceBar {
+            iceBarDisplaysPicker
             iceBarLocationPicker
         }
     }
@@ -184,6 +185,36 @@ struct GeneralSettingsPane: View {
     private var useIceBar: some View {
         Toggle("Use Melt Bar", isOn: $settings.useIceBar)
             .annotation("Show hidden menu bar items in a separate bar below the menu bar.")
+    }
+
+    @ViewBuilder
+    private var iceBarDisplaysPicker: some View {
+        VStack {
+            IcePicker("Displays", selection: $settings.iceBarDisplays) {
+                ForEach(IceBarDisplays.allCases) { displays in
+                    Text(displays.localized).tag(displays)
+                }
+            }
+            .annotation {
+                switch settings.iceBarDisplays {
+                case .all:
+                    Text("The Melt Bar is used on every display.")
+                case .builtIn:
+                    Text("Other displays show hidden items in the menu bar.")
+                case .narrow:
+                    Text("Displays wider than this show hidden items in the menu bar.")
+                }
+            }
+
+            if case .narrow = settings.iceBarDisplays {
+                IceSlider(
+                    "\(Int(settings.iceBarMaxDisplayWidth)) pt",
+                    value: $settings.iceBarMaxDisplayWidth,
+                    in: 1200...4000,
+                    step: 100
+                )
+            }
+        }
     }
 
     @ViewBuilder

@@ -1,6 +1,6 @@
 //
 //  AutomationSettingsPane.swift
-//  Melt
+//  Ice
 //
 
 import MeltCore
@@ -152,7 +152,7 @@ private struct TriggerRow: View {
                 trigger.condition = .batteryBelow(percent: $0)
             }
             Stepper("\(percent)%", value: value, in: 5...95, step: 5)
-            .labelsHidden()
+                .labelsHidden()
             Text("\(percent)%")
                 .monospacedDigit()
         case .timeOfDay(let start, let end):

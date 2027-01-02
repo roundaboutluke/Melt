@@ -24,7 +24,6 @@
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
 				Resources/Acknowledgements.rtf,
-				"Resources/Bridging-Header.h",
 				Resources/Info.plist,
 			);
 			target = 716683292A767E6A006ABF84 /* Ice */;
@@ -336,7 +335,6 @@
 				PRODUCT_MODULE_NAME = Melt;
 				PRODUCT_NAME = Melt;
 				SWIFT_EMIT_LOC_STRINGS = YES;
-				SWIFT_OBJC_BRIDGING_HEADER = "Ice/Resources/Bridging-Header.h";
 				SWIFT_VERSION = 5.0;
 			};
 			name = Debug;
@@ -369,7 +367,6 @@
 				PRODUCT_MODULE_NAME = Melt;
 				PRODUCT_NAME = Melt;
 				SWIFT_EMIT_LOC_STRINGS = YES;
-				SWIFT_OBJC_BRIDGING_HEADER = "Ice/Resources/Bridging-Header.h";
 				SWIFT_VERSION = 5.0;
 			};
 			name = Release;

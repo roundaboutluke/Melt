@@ -23,17 +23,21 @@ public enum HideUnit: Hashable, Sendable {
         }
     }
 
-    /// The process that shows which apps have recently used System & App
-    /// Protection Override. It's a privacy warning that macOS doesn't allow to be
-    /// hidden, so it isn't part of any layout. Its process is signed with
-    /// `com.apple.private.menubar.disable-user-hiding`, which also keeps it in the
-    /// menu bar when the items next to it don't fit.
-    public static let privacyIndicator = HideUnit.app("com.apple.accessibility.AXVisualSupportAgent")
+    /// The bundle identifier of the process that shows the icon for System & App
+    /// Protection Override.
+    public static let overrideIndicatorBundleID = "com.apple.accessibility.AXVisualSupportAgent"
 
-    /// A Boolean value that indicates whether the item can't be moved or turned
-    /// off, so that hiding it takes a ``VisibilityPlan``.
+    /// The item, if it's one that can't be moved or turned off.
+    public var pinnedItem: SystemItem? {
+        if case .system(let item) = self, item.isPinned {
+            return item
+        }
+        return nil
+    }
+
+    /// A Boolean value that indicates whether the item can't be moved or turned off.
     public var isPinned: Bool {
-        if case .system(let item) = self { item.isPinned } else { false }
+        pinnedItem != nil
     }
 }
 
@@ -123,10 +127,10 @@ public enum SystemItem: Int, CaseIterable, Codable, Sendable {
         }
     }
 
-    /// A Boolean value that indicates whether the item can be hidden by a
-    /// ``VisibilityPlan``.
-    var isRestrictable: Bool { rawValue < 100 }
+    /// The items that macOS can hide while the menu bar is restricted.
+    public static let restrictableItems = Set(allCases.filter { $0.rawValue < 100 })
 
+    /// A name to show in the interface.
     public var displayName: String {
         switch self {
         case .battery: "Battery"
@@ -176,6 +180,7 @@ public enum SystemItem: Int, CaseIterable, Codable, Sendable {
         self == .clock || self == .controlCenter
     }
 
+    /// Creates an item with the given accessibility identifier.
     public init?(accessibilityIdentifier: String) {
         let match = Self.allCases.first {
             $0.accessibilityIdentifier.caseInsensitiveCompare(accessibilityIdentifier) == .orderedSame
@@ -200,6 +205,7 @@ extension HideUnit: Codable, CustomStringConvertible {
         }
     }
 
+    /// Creates a unit from its textual representation.
     public init?(_ string: String) {
         let parts = string.split(separator: ":", maxSplits: 1).map(String.init)
         guard parts.count == 2, !parts[1].isEmpty else {

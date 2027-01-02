@@ -15,6 +15,9 @@ final class AdvancedSettings: ObservableObject {
     /// is enabled.
     @Published var enableAlwaysHiddenSection = false
 
+    /// The section where the items of new apps appear.
+    @Published var newItemsSection: MenuBarSection.Name = .visible
+
     /// A Boolean value that indicates whether the application menus
     /// should be hidden if needed to show all menu bar items.
     @Published var hideApplicationMenus = true
@@ -49,6 +52,12 @@ final class AdvancedSettings: ObservableObject {
         Defaults.ifPresent(key: .enableSecondaryContextMenu, assign: &enableSecondaryContextMenu)
         Defaults.ifPresent(key: .showOnHoverDelay, assign: &showOnHoverDelay)
         Defaults.ifPresent(key: .tempShowInterval, assign: &tempShowInterval)
+
+        Defaults.ifPresent(key: .newItemsSection) { rawValue in
+            if let section = MenuBarSection.Name(rawValue: rawValue) {
+                newItemsSection = section
+            }
+        }
     }
 
     /// Configures the internal observers for the model.
@@ -59,6 +68,13 @@ final class AdvancedSettings: ObservableObject {
             .receive(on: DispatchQueue.main)
             .sink { enable in
                 Defaults.set(enable, forKey: .enableAlwaysHiddenSection)
+            }
+            .store(in: &c)
+
+        $newItemsSection
+            .receive(on: DispatchQueue.main)
+            .sink { section in
+                Defaults.set(section.rawValue, forKey: .newItemsSection)
             }
             .store(in: &c)
 

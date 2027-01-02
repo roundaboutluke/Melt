@@ -1,6 +1,6 @@
 //
 //  PositionStore.swift
-//  Melt
+//  Ice
 //
 
 import Cocoa
@@ -9,9 +9,15 @@ import MeltCore
 /// Reads and changes the positions that macOS remembers for menu bar items.
 @MainActor
 enum PositionStore {
+    /// The key that macOS stores the positions with.
     private static let key = "TrailingItemPreferredPositions" as CFString
-    private static var domain: CFString { ProtectedFile.positions.preferencesDomain as CFString }
 
+    /// The domain that macOS stores the positions in.
+    private static var domain: CFString {
+        ProtectedFile.positions.preferencesDomain as CFString
+    }
+
+    /// Returns the current positions.
     static func load() -> ItemPositions {
         ItemPositions(loadValues().compactMapValues { ($0 as? NSNumber)?.doubleValue })
     }
@@ -24,6 +30,7 @@ enum PositionStore {
         CFPreferencesSynchronize(domain, kCFPreferencesCurrentUser, kCFPreferencesAnyHost)
     }
 
+    /// Returns everything that is stored in place of the positions.
     private static func loadValues() -> [String: Any] {
         // Make sure to include what macOS wrote in the meantime.
         CFPreferencesSynchronize(domain, kCFPreferencesCurrentUser, kCFPreferencesAnyHost)
@@ -50,6 +57,7 @@ extension ItemPositions {
         })
     }
 
+    /// Returns the bundle identifier of the app that a key belongs to.
     private static func bundleID(of key: String) -> String? {
         let prefix = "status:"
         return key.hasPrefix(prefix) ? key.dropFirst(prefix.count).components(separatedBy: "::").first : nil
