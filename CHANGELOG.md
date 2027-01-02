@@ -1,12 +1,12 @@
 # Changelog
 
-## Unreleased
+## 1.0.0-alpha.2
 
 - The System & App Protection Override icon can be hidden like any other item
 - Choose the section where new items appear
 - Use the Melt Bar only on the built-in display, or on small displays
 - Export and import settings
-- Siri no longer mistakes Melt for the app in use when the menu bar is styled
+- Siri is told to ignore the styling of the menu bar, so that it doesn't mistake Melt for the app in use
 - The clock and Control Center are left alone from macOS 27.4, which doesn't let apps hide them anymore
 
 ## 1.0.0-alpha.1
